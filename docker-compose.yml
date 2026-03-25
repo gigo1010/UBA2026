@@ -1,0 +1,335 @@
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Hybrid UBA Insider Threat Detection System
+# docker-compose.yml  —  Giovanni only
+#
+# Services:
+#   zookeeper     Kafka coordination
+#   kafka         Event streaming broker
+#   kafka-ui      Web UI to inspect topics and messages  → localhost:8080
+#   spark         Spark Structured Streaming worker
+#   elasticsearch Search and alert storage              → localhost:9200
+#   kibana        SOC analyst dashboard                 → localhost:5601
+#   redis         C3P pattern frequency store           → localhost:6379
+#   mlflow        Model registry and experiment tracking → localhost:5000
+#   ollama        Local LLM server (Mistral 7B)         → localhost:11434
+#   prometheus    Metrics collection                    → localhost:9090
+#   grafana       Observability dashboards              → localhost:3000
+#   app           Main Python application container     (no exposed port — use exec)
+# ──────────────────────────────────────────────────────────────────────────
+
+networks:
+  uba-net:
+    driver: bridge
+
+volumes:
+  elasticsearch-data:
+  redis-data:
+  mlflow-data:
+  ollama-data:
+  prometheus-data:
+  grafana-data:
+
+services:
+
+  # ── Zookeeper ────────────────────────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+    networks:
+      - uba-net
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "2181"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Kafka ─────────────────────────────────────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    networks:
+      - uba-net
+    ports:
+      - "9092:9092"           # accessible from Windows host
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      # Two listeners:
+      #   INTERNAL  → used by other containers  (kafka:29092)
+      #   EXTERNAL  → used from the Windows host (localhost:9092)
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 168       # keep messages 7 days
+      KAFKA_LOG_SEGMENT_BYTES: 1073741824
+      KAFKA_MESSAGE_MAX_BYTES: 10485760    # 10 MB max message size
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Kafka UI ──────────────────────────────────────────────────────────────
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    networks:
+      - uba-net
+    ports:
+      - "8080:8080"           # open http://localhost:8080 in browser
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: uba-cluster
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+    restart: unless-stopped
+
+  # ── Spark ─────────────────────────────────────────────────────────────────
+  # Using bitnami/spark which works reliably with Docker Desktop on Windows.
+  # Runs in standalone mode (master + worker in one container for local dev).
+  spark:
+    image: apache/spark:3.5.0
+    container_name: spark
+    ports:
+      - "4040:4040"           # Spark Web UI
+      - "7077:7077"           # Spark master port
+    environment:
+      SPARK_MODE: master
+      SPARK_RPC_AUTHENTICATION_ENABLED: "no"
+      SPARK_RPC_ENCRYPTION_ENABLED: "no"
+      SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED: "no"
+      SPARK_SSL_ENABLED: "no"
+      SPARK_MASTER_WEBUI_PORT: 4040
+      PYSPARK_PYTHON: python3
+    volumes:
+      - .:/app                 # mount entire project into /app
+    working_dir: /app
+    command: >
+      /opt/spark/bin/spark-class
+      org.apache.spark.deploy.master.Master
+      --host 0.0.0.0
+      --port 7077
+      --webui-port 4040
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Elasticsearch ─────────────────────────────────────────────────────────
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.12.0
+    container_name: elasticsearch
+    networks:
+      - uba-net
+    ports:
+      - "9200:9200"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"       # disabled for local dev simplicity
+      xpack.security.http.ssl.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"    # cap memory for dev machines
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q 'green\\|yellow'"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  # ── Kibana ────────────────────────────────────────────────────────────────
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.12.0
+    container_name: kibana
+    networks:
+      - uba-net
+    ports:
+      - "5601:5601"           # open http://localhost:5601 in browser
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      TELEMETRY_ENABLED: "false"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Redis ─────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: redis
+    networks:
+      - uba-net
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ── MLflow ────────────────────────────────────────────────────────────────
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.11.0
+    container_name: mlflow
+    networks:
+      - uba-net
+    ports:
+      - "5000:5000"           # open http://localhost:5000 in browser
+    volumes:
+      - mlflow-data:/mlflow
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri /mlflow/mlruns
+      --default-artifact-root /mlflow/artifacts
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5000/')\""]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # ── Ollama (local LLM — Mistral 7B) ───────────────────────────────────────
+  # Run on CPU (no GPU required for 7B quantized models).
+  # First-time startup: pull the model with:
+  #   docker-compose exec ollama ollama pull mistral
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    networks:
+      - uba-net
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    environment:
+      OLLAMA_HOST: 0.0.0.0
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # ── Prometheus ────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.49.0
+    container_name: prometheus
+    networks:
+      - uba-net
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/etc/prometheus/console_libraries"
+      - "--web.console.templates=/etc/prometheus/consoles"
+      - "--storage.tsdb.retention.time=7d"
+    restart: unless-stopped
+
+  # ── Grafana ───────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.3.0
+    container_name: grafana
+    networks:
+      - uba-net
+    ports:
+      - "3000:3000"           # open http://localhost:3000  admin / admin
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  # ── App (main Python container) ───────────────────────────────────────────
+  # This is the container Giovanni, Guri, and Angelica run their code in.
+  # PyCharm connects to this container as its Python interpreter.
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: app
+    networks:
+      - uba-net
+    volumes:
+      - .:/app                 # live-mount the project so code changes are instant
+    working_dir: /app
+    environment:
+      # Kafka
+      KAFKA_BOOTSTRAP_SERVERS_INTERNAL: kafka:29092
+      KAFKA_BOOTSTRAP_SERVERS_EXTERNAL: localhost:9092
+      # Elasticsearch
+      ES_HOST_INTERNAL: elasticsearch
+      ES_HOST_EXTERNAL: localhost
+      ES_PORT: "9200"
+      ES_INDEX_ALERTS: uba-alerts
+      # Redis
+      REDIS_HOST_INTERNAL: redis
+      REDIS_HOST_EXTERNAL: localhost
+      REDIS_PORT: "6379"
+      # MLflow
+      MLFLOW_TRACKING_URI_INTERNAL: http://mlflow:5000
+      MLFLOW_TRACKING_URI_EXTERNAL: http://localhost:5000
+      # Ollama / LLM
+      OLLAMA_URL_INTERNAL: http://ollama:11434
+      OLLAMA_URL_EXTERNAL: http://localhost:11434
+      LLM_MODEL: mistral
+      LLM_TIMEOUT_SECONDS: "10"
+      LLM_FALLBACK_EXPLANATION: "Anomalous behavioral pattern detected."
+      # Model config
+      LSTM_SEQUENCE_LENGTH: "50"
+      LSTM_FEATURE_DIM: "5"
+      LSTM_HIDDEN_DIM: "64"
+      LSTM_LATENT_DIM: "32"
+      ANOMALY_THRESHOLD: "0.65"
+      ENSEMBLE_LSTM_WEIGHT: "0.6"
+      ENSEMBLE_C3P_WEIGHT: "0.4"
+      # Session
+      SESSION_IDLE_TIMEOUT_MINUTES: "30"
+      # Data paths (Linux paths inside container)
+      DATA_RAW_PATH: /app/data/raw
+      DATA_SESSIONS_PATH: /app/data/sessions
+      CERT_DATA_PATH: /app/data/raw/cert
+    depends_on:
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    # Keep container alive so we can exec into it
+    command: ["tail", "-f", "/dev/null"]
+    restart: unless-stopped
