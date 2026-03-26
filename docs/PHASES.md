@@ -77,9 +77,11 @@ know which source is active.
 
 | Task | Owner | Branch |
 |------|-------|--------|
-| 3.1 Parquet layout partitioned by date/user_id | Giovanni | dev1-storage-parquet |
-| 3.2 data_quality.py — DataQualityChecker | Guri | dev2-processing-quality |
-| 3.3 End-to-end pipeline verification | Giovanni + Guri | each on own branch |
+| 3.1 Parquet directory scaffold — create `data/raw/normal/`, `data/raw/anomalous/`, `data/sessions/`; verify partition keys `date` + `user_id` match sessionizer output schema | Giovanni | dev1-storage-parquet |
+| 3.2 data_quality.py — DataQualityChecker (`scripts/processing/data_quality.py`) | Guri | dev2-processing-quality |
+| 3.3 End-to-end pipeline verification: log_generator → Kafka → Spark → sessionizer → Parquet | Giovanni | dev1-storage-parquet |
+| 3.3 End-to-end pipeline verification (Spark side) | Guri | dev2-processing-quality |
+| TEST 3.2 test_data_quality.py | Giovanni | dev1-tests-processing |
 
 ### Phase 4 — LSTM-Autoencoder + XAI (Weeks 6–7)  |  Angelica (code) + Giovanni (tests)
 
@@ -91,6 +93,9 @@ know which source is active.
 | 4.4 anomaly_scorer.py — MSE → score [0,1] | Angelica | dev3-model-scorer |
 | 4.5 shap_explainer.py — per-feature attribution | Angelica | dev3-model-shap |
 | 4.6 llm_explainer.py — Ollama client + fallback | Angelica | dev3-model-llm |
+| 4.7 c3p_miner.py — contiguous trigram mining, Laplace surprisal, Redis store | Angelica | dev3-model-c3p |
+| 4.8 ctgan_augmenter.py — adversarial validation (normal data only) | Angelica | dev3-model-ctgan |
+| 4.9 ensemble.py — weighted score merge, is_anomaly threshold | Angelica | dev3-model-ensemble |
 | TEST 4.1 test_data_preparation.py | Giovanni | dev1-tests-models |
 | TEST 4.2 test_model_architecture.py | Giovanni | dev1-tests-models |
 | TEST 4.5 test_shap_explainer.py | Giovanni | dev1-tests-models |
@@ -129,13 +134,16 @@ know which source is active.
 
 | Module | Key tests |
 |--------|-----------|
-| `log_generator.py` | all 8 event types, sequential timestamps, anomaly rate configurable, CERT adapter produces identical schema |
+| `log_generator.py` | all 8 event types, sequential timestamps, anomaly rate configurable, CERT adapter produces identical schema, normal/anomalous written to correct directories |
 | `kafka_setup.py` | all 3 topics created, correct partition count, connectivity verified |
 | `sessionizer.py` | idle timeout split, unique UUID session_id, single-event sessions valid |
 | `features.py` | time_delta_s correct, consistent encoding, no NaN, seq_len matches events |
-| `lstm_autoencoder.py` | encoder output `[batch, latent_dim]`, decoder reconstructs `[batch, seq_len, feature_dim]` |
-| `anomaly_scorer.py` | score in [0,1], anomalous input scores higher than normal baseline |
-| `c3p_miner.py` | known pattern detected, unseen pattern scores high, Redis read/write works |
+| `data_loader.py` | padding to 50 timesteps with 0.0, truncation from end for long sessions, train/val split ratio correct, training data is normal-only |
+| `lstm_autoencoder.py` | encoder output `[batch, latent_dim]`, decoder reconstructs `[batch, seq_len, feature_dim]`, 2-layer architecture verified, dropout active during training |
+| `trainer.py` | early stopping triggers after patience epochs, MLflow run logged with correct experiment name, optimizer is Adam with lr=1e-3, batch size matches env var, trainer never imports ctgan_augmenter |
+| `anomaly_scorer.py` | score in [0,1], percentile curve stored and loaded correctly, anomalous input scores strictly higher than normal baseline, error above max training error returns 1.0 |
+| `c3p_miner.py` | trigram extraction correct count and order, known pattern scores low, unseen pattern scores high, Laplace smoothing prevents division errors, session <3 events returns 0.0, Redis read/write works |
+| `ctgan_augmenter.py` | output has 250 columns matching input schema, adversarial validation returns AUC float in [0,1], deterministic with same seed, never imported by trainer.py |
 | `ensemble.py` | weights sum 1.0, correct formula, threshold produces correct `is_anomaly` |
-| `shap_explainer.py` | 5 feature keys present, deterministic output |
-| `llm_explainer.py` | non-empty string returned, falls back on HTTP 503, never raises exception |
+| `shap_explainer.py` | attribution dict keys match the 5 feature names, values sum to ≈ ensemble_score, output is deterministic |
+| `llm_explainer.py` | returns non-empty string, falls back when Ollama unavailable (mock HTTP 503), never raises exception |
