@@ -164,7 +164,7 @@ hybrid-uba-insider-threat/
 │   │
 │   └── api/                         ← Angelica only
 │       ├── __init__.py
-│       └── main.py                  # FastAPI: POST /predict, GET /health
+│       └── main.py                  # FastAPI: POST /predict, GET /health, GET /sessions/{id}
 │
 ├── scripts/
 │   ├── kafka_setup.py               ← Giovanni only
@@ -829,7 +829,7 @@ def sessionize_events(
 | `ensemble.py` | weights sum to 1.0, correct weighted formula applied, threshold produces correct `is_anomaly` |
 | `shap_explainer.py` | attribution dict keys match the 5 feature names, values sum to ≈ ensemble_score, output is deterministic |
 | `llm_explainer.py` | returns non-empty string, gracefully falls back when Ollama unavailable (mock HTTP 503), never raises exception |
-| `main.py` (FastAPI) | POST /predict returns alert schema with all required fields, GET /health returns 200, GET /sessions/{id} returns 404 on unknown id, all endpoints tested with mocked model calls |
+| `main.py` (FastAPI) | POST /predict returns alert schema with all required fields, GET /health returns 200, GET /sessions/{id} returns session dict on valid id and 404 on unknown id, all endpoints tested with mocked model calls |
 
 ---
 

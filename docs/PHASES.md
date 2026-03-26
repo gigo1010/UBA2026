@@ -113,10 +113,9 @@ know which source is active.
 | 5.2 Lightweight HTML alert page served by FastAPI (dev/demo view — separate from Kibana SOC dashboard) | dev3-api-dashboard |
 | TEST 5.1 test_api.py — POST /predict (mocked model), GET /health, GET /sessions/{id} | Giovanni | dev1-tests-api |
 
-> **Note:** Task 5.1 includes `GET /sessions/{id}` which is not yet in CLAUDE.md repo structure —
-> CLAUDE.md needs to be updated with full team agreement to add this endpoint.
-> Kibana remains the production SOC dashboard; 5.2 is a lightweight FastAPI-served HTML page
-> for dev and demo use only.
+> **Note:** Kibana remains the production SOC dashboard; 5.2 is a lightweight FastAPI-served
+> HTML page for dev and demo use only. `GET /sessions/{id}` is a read-only lookup — SOC analysts
+> use it to drill into full session details (events, scores, timeline) from a Kibana alert.
 
 ### Phase 6 — Integration & E2E Tests (Week 9)  |  All team
 
