@@ -36,7 +36,7 @@ docker-compose exec ollama ollama pull mistral
 docker-compose exec app python /app/scripts/kafka_setup.py
 
 # Run the log simulator — Giovanni
-docker-compose exec app python /app/scripts/log_generator.py \
+docker-compose exec app python /app/scripts/log_generator.py synthetic \
   --users 50 --duration 300 --anomaly-rate 0.05
 
 # Submit a Spark job — Guri

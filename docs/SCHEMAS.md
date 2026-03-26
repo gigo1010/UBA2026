@@ -104,6 +104,12 @@ Use replication factor 3 in any cloud deployment.
 
 ## Environment Variables
 
+> **NOTE:** CLAUDE.md is now the authoritative reference for all environment variables.
+> This file may be incomplete. See CLAUDE.md "Environment Variables" section for the
+> full list including: LSTM_NUM_LAYERS, LSTM_DROPOUT, LSTM_BIDIRECTIONAL, TRAIN_*,
+> C3P_*, CTGAN_*, ANOMALY_NORMALIZATION, MLFLOW_EXPERIMENT_NAME, MLFLOW_RUN_PREFIX,
+> DATA_RAW_NORMAL_PATH, DATA_RAW_ANOMALOUS_PATH.
+
 All values read via `os.getenv()` — never hardcode.
 Use `_INTERNAL` variants from inside containers, `_EXTERNAL` from host/tests.
 

@@ -26,18 +26,27 @@ The LSTM-Autoencoder is **unsupervised**. It trains on normal sessions only.
 
 CTGAN does **not** augment LSTM training data.
 
-**Phase 4 (in scope):** `ctgan_augmenter.py` generates synthetic anomalous sessions,
-run through the trained model to verify detection quality. Target: AUC ≈ 0.5.
-
-**Phase 7+ (out of scope now):** Possible future use for supervised classifier minority-class augmentation.
+**Phase 4 (in scope):** `ctgan_augmenter.py` fits CTGAN on **normal** training feature
+vectors (flattened `[n, 250]`), generates synthetic samples that should look like real
+normal data, then trains a binary classifier (real vs. synthetic) to measure distributional
+coverage. Target AUC ≈ 0.5 — the classifier cannot distinguish real from synthetic,
+meaning the training data is representative. AUC > 0.6 triggers a warning.
 
 `ctgan_augmenter.py` is called from evaluation scripts only — never from `trainer.py`.
+CTGAN fits on NORMAL data only. It never generates anomalous sessions and never
+influences training, scoring, or inference.
 
 ### Phase 7+: CERT r4.2 validation
 
 CERT data lives in `data/raw/cert/`. Never commit it to git.
 Train on synthetic, validate F1 on CERT. Never train on CERT.
 See `docs/SCHEMAS.md` for the full column mapping.
+
+**CERT adapter status:**
+✅ DONE (Task 1.3) — CERT r4.2 adapter built and merged to master.
+The adapter (`CertAdapter` class in `src/ingestion/log_generator.py`) produces
+identical JSON schema to the synthetic generator. Spark and the model do not
+know which source is active.
 
 ---
 
@@ -86,6 +95,10 @@ See `docs/SCHEMAS.md` for the full column mapping.
 | TEST 4.2 test_model_architecture.py | Giovanni | dev1-tests-models |
 | TEST 4.5 test_shap_explainer.py | Giovanni | dev1-tests-models |
 | TEST 4.6 test_llm_explainer.py (mock Ollama) | Giovanni | dev1-tests-models |
+| TEST 4.7 test_anomaly_scorer.py | Giovanni | dev1-tests-models |
+| TEST 4.8 test_c3p_miner.py | Giovanni | dev1-tests-models |
+| TEST 4.9 test_ctgan_augmenter.py | Giovanni | dev1-tests-models |
+| TEST 4.10 test_ensemble.py | Giovanni | dev1-tests-models |
 
 ### Phase 5 — API & Dashboard (Week 8)  |  Angelica
 
