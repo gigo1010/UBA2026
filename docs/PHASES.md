@@ -110,23 +110,31 @@ know which source is active.
 | Task | Branch |
 |------|--------|
 | 5.1 FastAPI main.py — POST /predict, GET /health, GET /sessions/{id} | dev3-api |
-| 5.2 Basic HTML alert dashboard | dev3-api-dashboard |
+| 5.2 Lightweight HTML alert page served by FastAPI (dev/demo view — separate from Kibana SOC dashboard) | dev3-api-dashboard |
+| TEST 5.1 test_api.py — POST /predict (mocked model), GET /health, GET /sessions/{id} | Giovanni | dev1-tests-api |
+
+> **Note:** Task 5.1 includes `GET /sessions/{id}` which is not yet in CLAUDE.md repo structure —
+> CLAUDE.md needs to be updated with full team agreement to add this endpoint.
+> Kibana remains the production SOC dashboard; 5.2 is a lightweight FastAPI-served HTML page
+> for dev and demo use only.
 
 ### Phase 6 — Integration & E2E Tests (Week 9)  |  All team
 
 | Task | Owner | Branch |
 |------|-------|--------|
-| 6.1 End-to-end test: Kafka → Spark → Model → API → alert | Giovanni leads | dev1-tests-e2e |
-| 6.2 CERT dataset validation run | Giovanni + Angelica | dev1-tests-e2e |
+| 6.1 `tests/test_e2e/test_pipeline_e2e.py` — Kafka → Spark → Model → API → Elasticsearch alert (all mocked except Kafka+ES containers) | Giovanni | dev1-tests-e2e |
+| 6.2 CERT dataset validation run — load CERT r4.2 CSVs, run full pipeline, measure F1/precision/recall | Giovanni + Angelica | dev1-tests-e2e |
+| 6.3 Kibana index pattern setup for `uba-alerts` + Grafana dashboard import | Giovanni | dev1-infra-docker |
 
 ### Phase 7 — Evaluation & Hardening (Week 10)  |  All team
 
 | Task | Owner | Branch |
 |------|-------|--------|
-| 7.1 Performance tuning — Spark parallelism, Kafka partitions | Giovanni + Guri | respective |
-| 7.2 Model evaluation — F1, precision, recall on CERT | Angelica + Giovanni | dev3-model-eval |
-| 7.3 Final documentation + deployment guide | Angelica | dev3-docs |
-| 7.4 XAI validation — explanation quality vs triage time | Angelica + Giovanni | dev3-model-eval |
+| 7.1 Performance tuning — Kafka partition count, Spark parallelism (`spark.default.parallelism`) | Giovanni | dev1-infra-docker |
+| 7.1 Performance tuning — Spark pipeline micro-batch interval, session window tuning | Guri | dev2-processing-spark |
+| 7.2 Model evaluation — F1, precision, recall on CERT r4.2 held-out set; target F1 ≥ 0.7, FPR ≤ 5% | Angelica + Giovanni | dev3-model-eval |
+| 7.3 Final documentation + deployment guide (README.md, docker-compose prod notes) | Angelica | dev3-docs |
+| 7.4 XAI validation — for 20 sampled alerts: verify SHAP top feature matches human expectation; measure mean LLM explanation generation time; acceptance: all 20 explanations non-empty, mean time ≤ LLM_TIMEOUT_SECONDS | Angelica + Giovanni | dev3-model-eval |
 
 ---
 

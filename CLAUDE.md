@@ -181,15 +181,19 @@ hybrid-uba-insider-threat/
 │   ├── test_processing/
 │   │   ├── test_sessionization.py
 │   │   └── test_feature_extraction.py
-│   └── test_models/
-│       ├── test_data_preparation.py
-│       ├── test_model_architecture.py
-│       ├── test_anomaly_scorer.py
-│       ├── test_c3p_miner.py
-│       ├── test_ctgan_augmenter.py
-│       ├── test_ensemble.py
-│       ├── test_shap_explainer.py
-│       └── test_llm_explainer.py
+│   ├── test_models/
+│   │   ├── test_data_preparation.py
+│   │   ├── test_model_architecture.py
+│   │   ├── test_anomaly_scorer.py
+│   │   ├── test_c3p_miner.py
+│   │   ├── test_ctgan_augmenter.py
+│   │   ├── test_ensemble.py
+│   │   ├── test_shap_explainer.py
+│   │   └── test_llm_explainer.py
+│   ├── test_api/                        ← Giovanni only
+│   │   └── test_api.py                  # POST /predict, GET /health, GET /sessions/{id} (mocked model)
+│   └── test_e2e/                        ← Giovanni only
+│       └── test_pipeline_e2e.py         # full stack: Kafka → Spark → Model → API → alert
 │
 └── data/                            ← Giovanni manages; never commit data files
     ├── raw/
@@ -825,6 +829,7 @@ def sessionize_events(
 | `ensemble.py` | weights sum to 1.0, correct weighted formula applied, threshold produces correct `is_anomaly` |
 | `shap_explainer.py` | attribution dict keys match the 5 feature names, values sum to ≈ ensemble_score, output is deterministic |
 | `llm_explainer.py` | returns non-empty string, gracefully falls back when Ollama unavailable (mock HTTP 503), never raises exception |
+| `main.py` (FastAPI) | POST /predict returns alert schema with all required fields, GET /health returns 200, GET /sessions/{id} returns 404 on unknown id, all endpoints tested with mocked model calls |
 
 ---
 
