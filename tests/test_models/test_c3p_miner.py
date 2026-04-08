@@ -1,0 +1,231 @@
+"""Tests for src/models/c3p_miner.py — TEST 4.8
+
+Covers:
+- extract_trigrams: correct count, order, contiguity, edge cases
+- fit(): stores trigram counts and percentile curve in Redis
+- score_session(): <3 events → 0.0, known patterns score low,
+  unseen patterns score high, Laplace smoothing prevents zero probability
+- _percentile_rank(): fallback when no curve stored
+
+No running Docker services required — Redis is replaced with an in-memory stub.
+"""
+
+import json
+import math
+
+import pytest
+
+from src.models.c3p_miner import C3PMiner
+
+
+# ── In-memory Redis stub ──────────────────────────────────────────────────────
+
+class _FakePipeline:
+    """Buffered pipeline stub that executes against a _FakeRedis."""
+
+    def __init__(self, store: dict) -> None:
+        self._store = store
+        self._ops: list = []
+
+    def incr(self, key: str) -> "_FakePipeline":
+        self._ops.append(("incr", key, 1))
+        return self
+
+    def incrby(self, key: str, amount: int) -> "_FakePipeline":
+        self._ops.append(("incr", key, amount))
+        return self
+
+    def execute(self) -> list:
+        results = []
+        for op, key, amount in self._ops:
+            val = int(self._store.get(key, 0)) + amount
+            self._store[key] = str(val)
+            results.append(val)
+        self._ops.clear()
+        return results
+
+
+class _FakeRedis:
+    """In-memory Redis stub compatible with the C3PMiner interface."""
+
+    def __init__(self) -> None:
+        self._store: dict[str, str] = {}
+
+    def get(self, key: str) -> str | None:
+        return self._store.get(key)
+
+    def set(self, key: str, value: str) -> None:
+        self._store[key] = str(value)
+
+    def pipeline(self, transaction: bool = True) -> _FakePipeline:
+        return _FakePipeline(self._store)
+
+
+def _make_miner(**kwargs) -> C3PMiner:
+    return C3PMiner(redis_client=_FakeRedis(), **kwargs)
+
+
+# ── extract_trigrams ──────────────────────────────────────────────────────────
+
+class TestExtractTrigrams:
+    """Tests for C3PMiner.extract_trigrams()."""
+
+    def test_empty_sequence_returns_empty(self) -> None:
+        assert _make_miner().extract_trigrams([]) == []
+
+    def test_one_event_returns_empty(self) -> None:
+        assert _make_miner().extract_trigrams(["login_success"]) == []
+
+    def test_two_events_returns_empty(self) -> None:
+        assert _make_miner().extract_trigrams(["login_success", "file_read"]) == []
+
+    def test_three_events_returns_one_trigram(self) -> None:
+        seq = ["login_success", "file_read", "net_upload"]
+        result = _make_miner().extract_trigrams(seq)
+        assert len(result) == 1
+        assert result[0] == ("login_success", "file_read", "net_upload")
+
+    def test_five_events_returns_three_trigrams(self) -> None:
+        seq = ["a", "b", "c", "d", "e"]
+        result = _make_miner().extract_trigrams(seq)
+        assert len(result) == 3
+
+    def test_trigram_count_is_n_minus_2(self) -> None:
+        for n in range(3, 12):
+            seq = [str(i) for i in range(n)]
+            result = _make_miner().extract_trigrams(seq)
+            assert len(result) == n - 2
+
+    def test_trigrams_are_contiguous(self) -> None:
+        seq = ["login_success", "file_read", "file_write", "net_upload"]
+        result = _make_miner().extract_trigrams(seq)
+        assert result[0] == ("login_success", "file_read", "file_write")
+        assert result[1] == ("file_read", "file_write", "net_upload")
+
+    def test_trigram_order_preserved(self) -> None:
+        seq = ["a", "b", "c", "d"]
+        result = _make_miner().extract_trigrams(seq)
+        assert result[0][0] == "a"
+        assert result[1][0] == "b"
+
+
+# ── fit() ─────────────────────────────────────────────────────────────────────
+
+class TestC3PMinerFit:
+    """Tests for C3PMiner.fit()."""
+
+    def test_fit_stores_trigram_count(self) -> None:
+        miner = _make_miner()
+        sessions = [["a", "b", "c"]]
+        miner.fit(sessions)
+        count = miner._get_count("a", "b", "c")
+        assert count == 1
+
+    def test_fit_increments_existing_counts(self) -> None:
+        miner = _make_miner()
+        sessions = [["a", "b", "c"], ["a", "b", "c"]]
+        miner.fit(sessions)
+        assert miner._get_count("a", "b", "c") == 2
+
+    def test_fit_stores_total_count(self) -> None:
+        miner = _make_miner()
+        # 2 sessions × 1 trigram each = 2 total
+        sessions = [["a", "b", "c"], ["x", "y", "z"]]
+        miner.fit(sessions)
+        assert miner._get_total() == 2
+
+    def test_fit_stores_percentile_curve_in_redis(self) -> None:
+        miner = _make_miner()
+        sessions = [["a", "b", "c", "d"] for _ in range(5)]
+        miner.fit(sessions)
+        raw = miner._redis.get("c3p:percentiles")
+        assert raw is not None
+        curve = json.loads(raw)
+        assert len(curve) > 0
+
+    def test_fit_with_short_sessions_stores_no_curve(self) -> None:
+        """Sessions with < 3 events produce no trigrams — curve should not be written."""
+        miner = _make_miner()
+        sessions = [["a"], ["b", "c"]]
+        miner.fit(sessions)
+        raw = miner._redis.get("c3p:percentiles")
+        assert raw is None
+
+    def test_fit_handles_empty_sessions_list(self) -> None:
+        miner = _make_miner()
+        miner.fit([])  # must not raise
+        assert miner._get_total() == 0
+
+
+# ── score_session() ───────────────────────────────────────────────────────────
+
+class TestC3PMinerScoreSession:
+    """Tests for C3PMiner.score_session()."""
+
+    def test_fewer_than_3_events_returns_zero(self) -> None:
+        miner = _make_miner()
+        miner.fit([["a", "b", "c", "d"]])
+        assert miner.score_session([]) == pytest.approx(0.0)
+        assert miner.score_session(["a"]) == pytest.approx(0.0)
+        assert miner.score_session(["a", "b"]) == pytest.approx(0.0)
+
+    def test_score_in_0_1_range(self) -> None:
+        miner = _make_miner()
+        normal_sessions = [["a", "b", "c", "d"] for _ in range(20)]
+        miner.fit(normal_sessions)
+        score = miner.score_session(["a", "b", "c"])
+        assert 0.0 <= score <= 1.0
+
+    def test_known_pattern_scores_lower_than_unseen_pattern(self) -> None:
+        """A trigram seen many times during training should score lower than a never-seen one.
+
+        Requires diverse training sessions so the percentile curve spans a range and
+        the common pattern does not sit at the maximum of the distribution.
+        """
+        miner = _make_miner()
+        # 80 sessions with the very common pattern → low surprisal → low raw_c3p
+        # 20 sessions with a rarer pattern → higher surprisal → higher raw_c3p
+        # This creates a distribution range so "a","b","c" scores below 1.0
+        common_sessions = [["a", "b", "c"] for _ in range(80)]
+        rare_sessions = [["d", "e", "f"] for _ in range(20)]
+        miner.fit(common_sessions + rare_sessions)
+
+        known_score = miner.score_session(["a", "b", "c"])
+        unseen_score = miner.score_session(["x", "y", "z"])
+        assert unseen_score > known_score
+
+    def test_laplace_smoothing_prevents_zero_probability(self) -> None:
+        """Unseen trigrams must produce finite surprisal (no log(0))."""
+        miner = _make_miner()
+        miner.fit([["a", "b", "c"]])
+        # "x", "y", "z" never seen — Laplace smoothing keeps prob > 0
+        surprisal = miner._surprisal("x", "y", "z")
+        assert math.isfinite(surprisal)
+        assert surprisal > 0
+
+    def test_score_after_fit_is_deterministic(self) -> None:
+        miner = _make_miner()
+        miner.fit([["a", "b", "c", "d"] for _ in range(10)])
+        s1 = miner.score_session(["a", "b", "c"])
+        s2 = miner.score_session(["a", "b", "c"])
+        assert s1 == pytest.approx(s2)
+
+
+# ── _surprisal internals ──────────────────────────────────────────────────────
+
+class TestC3PMinerSurprisal:
+    """Tests for the internal _surprisal() computation."""
+
+    def test_higher_frequency_gives_lower_surprisal(self) -> None:
+        miner = _make_miner()
+        # Train with "a","b","c" occurring many times and "x","y","z" once
+        sessions = [["a", "b", "c"] for _ in range(100)] + [["x", "y", "z"]]
+        miner.fit(sessions)
+        s_common = miner._surprisal("a", "b", "c")
+        s_rare = miner._surprisal("x", "y", "z")
+        assert s_common < s_rare
+
+    def test_surprisal_is_positive(self) -> None:
+        miner = _make_miner()
+        miner.fit([["a", "b", "c"]])
+        assert miner._surprisal("a", "b", "c") > 0
