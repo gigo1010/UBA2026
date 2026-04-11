@@ -2,7 +2,7 @@
   "topics": [
     {
       "name": "auth-events",
-      "partitions": 3,
+      "partitions": 6,
       "replication_factor": 1,
       "config": {
         "retention.ms": "604800000",
@@ -12,7 +12,7 @@
     },
     {
       "name": "file-events",
-      "partitions": 3,
+      "partitions": 6,
       "replication_factor": 1,
       "config": {
         "retention.ms": "604800000",
@@ -22,7 +22,7 @@
     },
     {
       "name": "network-events",
-      "partitions": 3,
+      "partitions": 6,
       "replication_factor": 1,
       "config": {
         "retention.ms": "604800000",
@@ -35,6 +35,7 @@
     "internal_bootstrap": "kafka:29092",
     "external_bootstrap": "localhost:9092",
     "auto_create_topics": false,
-    "created_by": "scripts/kafka_setup.py"
+    "created_by": "scripts/kafka_setup.py",
+    "partition_rationale": "6 partitions per topic (3 topics x 6 = 18 total) aligns with spark.default.parallelism=18 to sustain >50k events/s throughput SLO"
   }
 }

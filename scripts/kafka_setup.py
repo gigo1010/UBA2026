@@ -7,9 +7,13 @@ Run this once after the first docker-compose up:
     docker-compose exec app python /app/scripts/kafka_setup.py
 
 Topics created:
-    auth-events     3 partitions, replication factor 1
-    file-events     3 partitions, replication factor 1
-    network-events  3 partitions, replication factor 1
+    auth-events     6 partitions, replication factor 1
+    file-events     6 partitions, replication factor 1
+    network-events  6 partitions, replication factor 1
+
+Partition count is read from KAFKA_NUM_PARTITIONS env var (default 6).
+6 partitions × 3 topics = 18 total, matching spark.default.parallelism=18
+to sustain the >50,000 events/s throughput SLO.
 """
 
 import logging
@@ -33,10 +37,15 @@ BOOTSTRAP_SERVERS = os.getenv(
     "KAFKA_BOOTSTRAP_SERVERS_INTERNAL", "kafka:29092"
 )
 
+# 6 partitions per topic → 18 total across 3 topics.
+# Matches spark.default.parallelism=18 so every Spark task maps to one partition.
+# Increase further only if throughput profiling shows a bottleneck here.
+_NUM_PARTITIONS: int = int(os.getenv("KAFKA_NUM_PARTITIONS", "6"))
+
 TOPICS: list[dict] = [
-    {"name": "auth-events",    "partitions": 3, "replication": 1},
-    {"name": "file-events",    "partitions": 3, "replication": 1},
-    {"name": "network-events", "partitions": 3, "replication": 1},
+    {"name": "auth-events",    "partitions": _NUM_PARTITIONS, "replication": 1},
+    {"name": "file-events",    "partitions": _NUM_PARTITIONS, "replication": 1},
+    {"name": "network-events", "partitions": _NUM_PARTITIONS, "replication": 1},
 ]
 
 RETENTION_MS = str(7 * 24 * 60 * 60 * 1000)   # 7 days in milliseconds
