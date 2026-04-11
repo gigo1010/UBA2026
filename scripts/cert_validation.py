@@ -91,10 +91,14 @@ def _load_insiders(cert_path: str) -> set[str]:
     with insiders_file.open(encoding="utf-8", newline="") as fh:
         for row in csv.DictReader(fh):
             raw_user = row.get("user", "").strip()
-            if raw_user:
+            dataset = row.get("dataset", "").strip()
+            # Only r4.2 insiders — event CSVs cover r4.2 only.
+            # Users from r2, r3.x, r5.x, r6.x have no events in our files
+            # and would corrupt the F1 score if included.
+            if raw_user and dataset.startswith("4.2"):
                 insider_ids.add(_pseudonymize(raw_user))
 
-    logger.info("Loaded %d known insider user IDs from insiders.csv", len(insider_ids))
+    logger.info("Loaded %d known r4.2 insider user IDs from insiders.csv", len(insider_ids))
     return insider_ids
 
 

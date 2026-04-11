@@ -769,17 +769,23 @@ class CertAdapter:
     def _parse_cert_timestamp(self, date_str: str, time_str: str) -> int:
         """Parse a CERT date+time pair into epoch milliseconds.
 
+        Handles two column layouts found in CERT releases:
+        - Separate columns: date="01/02/2010", time="06:49:00"
+        - Combined column:  date="01/02/2010 06:49:00", time="" (r4.2 layout)
+
         Args:
-            date_str: Date string from CERT CSV (e.g. ``01/02/2010``).
-            time_str: Time string from CERT CSV (e.g. ``08:30:00``).
+            date_str: Date string from CERT CSV — may include the time component.
+            time_str: Time string from CERT CSV — empty when date includes the time.
 
         Returns:
             Unix epoch milliseconds as int.
 
         Raises:
-            ValueError: If the combined string cannot be parsed.
+            ValueError: If the date string cannot be parsed.
         """
-        combined = f"{date_str.strip()} {time_str.strip()}"
+        time_part = time_str.strip()
+        # If time is already embedded in date_str, use it directly; otherwise combine.
+        combined = date_str.strip() if not time_part else f"{date_str.strip()} {time_part}"
         dt = datetime.strptime(combined, self._LOGON_DATE_FMT)
         dt = dt.replace(tzinfo=timezone.utc)
         return int(dt.timestamp() * 1000)
