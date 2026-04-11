@@ -43,20 +43,32 @@ FEATURE_PA_SCHEMA = pa.schema([
 def create_spark_session(app_name: str = "UBA-Insider-Threat-Pipeline") -> SparkSession:
     """Create and return a configured SparkSession.
 
+    Parallelism settings are read from environment variables so they stay
+    in sync with the Kafka partition count set in docker-compose.yml:
+        SPARK_DEFAULT_PARALLELISM     — default 18 (3 topics × 6 partitions)
+        SPARK_SQL_SHUFFLE_PARTITIONS  — default 18 (prevents Spark's 200 default)
+
     Args:
         app_name: Spark application name shown in the UI.
 
     Returns:
         Configured SparkSession.
     """
+    parallelism: str = os.getenv("SPARK_DEFAULT_PARALLELISM", "18")
+    shuffle_partitions: str = os.getenv("SPARK_SQL_SHUFFLE_PARTITIONS", "18")
+
     spark = (
         SparkSession.builder
         .appName(app_name)
-        .config("spark.sql.shuffle.partitions", "8")
+        .config("spark.default.parallelism", parallelism)
+        .config("spark.sql.shuffle.partitions", shuffle_partitions)
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")
-    logger.info("SparkSession created — app: %s", app_name)
+    logger.info(
+        "SparkSession created — app: %s  parallelism=%s  shuffle_partitions=%s",
+        app_name, parallelism, shuffle_partitions,
+    )
     return spark
 
 
@@ -243,6 +255,7 @@ def run() -> None:
     checkpoint_path = os.getenv(
         "SPARK_CHECKPOINT_PATH", "/tmp/uba-pipeline-checkpoint"
     )
+    micro_batch_interval: str = os.getenv("SPARK_MICRO_BATCH_INTERVAL", "30 seconds")
 
     spark = create_spark_session()
     kafka_stream = build_kafka_stream(spark)
@@ -258,7 +271,7 @@ def run() -> None:
         kafka_stream.writeStream
         .foreachBatch(processor)
         .option("checkpointLocation", checkpoint_path)
-        .trigger(processingTime="30 seconds")
+        .trigger(processingTime=micro_batch_interval)
         .start()
     )
 
