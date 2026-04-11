@@ -10,6 +10,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ENV JAVA_HOME=/usr/lib/jvm/default-java
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
+# Ensure all src.* and scripts.* imports resolve when running scripts inside the container
+ENV PYTHONPATH=/app
 
 WORKDIR /app
 

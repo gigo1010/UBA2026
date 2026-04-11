@@ -102,34 +102,25 @@ services:
     restart: unless-stopped
 
   # ── Spark ─────────────────────────────────────────────────────────────────
-  # Using bitnami/spark which works reliably with Docker Desktop on Windows.
-  # Runs in standalone mode (master + worker in one container for local dev).
+  # bitnami/spark runs reliably with Docker Desktop on Windows.
+  # Standalone mode: master + worker in one container for local dev.
+  # SPARK_MODE=master activates the master role via the bitnami entrypoint.
   spark:
     image: apache/spark:3.5.0
     container_name: spark
+    networks:
+      - uba-net
     ports:
       - "4040:4040"           # Spark Web UI
-      - "7077:7077"           # Spark master port
     environment:
-      SPARK_MODE: master
-      SPARK_RPC_AUTHENTICATION_ENABLED: "no"
-      SPARK_RPC_ENCRYPTION_ENABLED: "no"
-      SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED: "no"
-      SPARK_SSL_ENABLED: "no"
-      SPARK_MASTER_WEBUI_PORT: 4040
       PYSPARK_PYTHON: python3
     volumes:
       - .:/app                 # mount entire project into /app
     working_dir: /app
-    command: >
-      /opt/spark/bin/spark-class
-      org.apache.spark.deploy.master.Master
-      --host 0.0.0.0
-      --port 7077
-      --webui-port 4040
     depends_on:
       kafka:
         condition: service_healthy
+    command: ["tail", "-f", "/dev/null"]
     restart: unless-stopped
 
   # ── Elasticsearch ─────────────────────────────────────────────────────────
@@ -286,6 +277,8 @@ services:
       - .:/app                 # live-mount the project so code changes are instant
     working_dir: /app
     environment:
+      PYTHONPATH: /app
+      PYSPARK_SUBMIT_ARGS: "--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0 pyspark-shell"
       # Kafka
       KAFKA_BOOTSTRAP_SERVERS_INTERNAL: kafka:29092
       KAFKA_BOOTSTRAP_SERVERS_EXTERNAL: localhost:9092
@@ -317,9 +310,14 @@ services:
       ENSEMBLE_C3P_WEIGHT: "0.4"
       # Session
       SESSION_IDLE_TIMEOUT_MINUTES: "30"
+      # Spark
+      SPARK_CHECKPOINT_PATH: /tmp/uba-pipeline-checkpoint
       # Data paths (Linux paths inside container)
       DATA_RAW_PATH: /app/data/raw
+      DATA_RAW_NORMAL_PATH: /app/data/raw/normal
+      DATA_RAW_ANOMALOUS_PATH: /app/data/raw/anomalous
       DATA_SESSIONS_PATH: /app/data/sessions
+      DATA_FEATURES_PATH: /app/data/sessions/features
       CERT_DATA_PATH: /app/data/raw/cert
     depends_on:
       kafka:

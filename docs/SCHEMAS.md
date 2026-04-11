@@ -26,8 +26,11 @@ without coordinating with all three developers.
 
 ---
 
-## Sessionized Event Schema (Parquet — output of sessionizer.py)
+## Sessionized Event Schema
 
+Two representations — in-memory (from `sessionizer.py`) and on-disk (Parquet written by `spark_pipeline.py`):
+
+**In-memory dict** (output of `UserSessionizer.create_sessions()`):
 ```python
 {
     "session_id": str,            # UUID4 — unique per session
@@ -41,6 +44,26 @@ without coordinating with all three developers.
     "date": str                   # partition key — format: "YYYY-MM-DD"
 }
 ```
+
+**Parquet schema** (written by `spark_pipeline._write_sessions_parquet()`):
+```python
+{
+    "session_id": str,
+    "user_id": str,
+    "session_start": int,
+    "session_end": int,
+    "session_duration_s": float,
+    "total_events": int,
+    "unique_event_types": int,
+    "date": str,
+    "events_json": str            # JSON-serialized event list — use json.loads() to recover list[dict]
+}
+```
+
+**Note:** `events` (list) becomes `events_json` (JSON string) on disk. Code that reads sessions
+from Parquet must call `json.loads(row["events_json"])` to recover the event list.
+`FeatureEngineer.extract_features()` is called in-memory (before Parquet write) and receives
+the `"events": list[dict]` form — it never reads `events_json` from disk.
 
 **Parquet partition keys:** `date` + `user_id` — never change these, they
 break Spark read predicates.
@@ -103,6 +126,12 @@ Use replication factor 3 in any cloud deployment.
 ---
 
 ## Environment Variables
+
+> **NOTE:** CLAUDE.md is now the authoritative reference for all environment variables.
+> This file may be incomplete. See CLAUDE.md "Environment Variables" section for the
+> full list including: LSTM_NUM_LAYERS, LSTM_DROPOUT, LSTM_BIDIRECTIONAL, TRAIN_*,
+> C3P_*, CTGAN_*, ANOMALY_NORMALIZATION, MLFLOW_EXPERIMENT_NAME, MLFLOW_RUN_PREFIX,
+> DATA_RAW_NORMAL_PATH, DATA_RAW_ANOMALOUS_PATH.
 
 All values read via `os.getenv()` — never hardcode.
 Use `_INTERNAL` variants from inside containers, `_EXTERNAL` from host/tests.

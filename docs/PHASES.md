@@ -26,18 +26,27 @@ The LSTM-Autoencoder is **unsupervised**. It trains on normal sessions only.
 
 CTGAN does **not** augment LSTM training data.
 
-**Phase 4 (in scope):** `ctgan_augmenter.py` generates synthetic anomalous sessions,
-run through the trained model to verify detection quality. Target: AUC ≈ 0.5.
-
-**Phase 7+ (out of scope now):** Possible future use for supervised classifier minority-class augmentation.
+**Phase 4 (in scope):** `ctgan_augmenter.py` fits CTGAN on **normal** training feature
+vectors (flattened `[n, 250]`), generates synthetic samples that should look like real
+normal data, then trains a binary classifier (real vs. synthetic) to measure distributional
+coverage. Target AUC ≈ 0.5 — the classifier cannot distinguish real from synthetic,
+meaning the training data is representative. AUC > 0.6 triggers a warning.
 
 `ctgan_augmenter.py` is called from evaluation scripts only — never from `trainer.py`.
+CTGAN fits on NORMAL data only. It never generates anomalous sessions and never
+influences training, scoring, or inference.
 
 ### Phase 7+: CERT r4.2 validation
 
 CERT data lives in `data/raw/cert/`. Never commit it to git.
 Train on synthetic, validate F1 on CERT. Never train on CERT.
 See `docs/SCHEMAS.md` for the full column mapping.
+
+**CERT adapter status:**
+✅ DONE (Task 1.3) — CERT r4.2 adapter built and merged to master.
+The adapter (`CertAdapter` class in `src/ingestion/log_generator.py`) produces
+identical JSON schema to the synthetic generator. Spark and the model do not
+know which source is active.
 
 ---
 
@@ -68,9 +77,11 @@ See `docs/SCHEMAS.md` for the full column mapping.
 
 | Task | Owner | Branch |
 |------|-------|--------|
-| 3.1 Parquet layout partitioned by date/user_id | Giovanni | dev1-storage-parquet |
-| 3.2 data_quality.py — DataQualityChecker | Guri | dev2-processing-quality |
-| 3.3 End-to-end pipeline verification | Giovanni + Guri | each on own branch |
+| 3.1 Parquet directory scaffold — create `data/raw/normal/`, `data/raw/anomalous/`, `data/sessions/`; verify partition keys `date` + `user_id` match sessionizer output schema | Giovanni | dev1-storage-parquet |
+| 3.2 data_quality.py — DataQualityChecker (`scripts/processing/data_quality.py`) | Guri | dev2-processing-quality |
+| 3.3 End-to-end pipeline verification: log_generator → Kafka → Spark → sessionizer → Parquet | Giovanni | dev1-storage-parquet |
+| 3.3 End-to-end pipeline verification (Spark side) | Guri | dev2-processing-quality |
+| TEST 3.2 test_data_quality.py | Giovanni | dev1-tests-processing |
 
 ### Phase 4 — LSTM-Autoencoder + XAI (Weeks 6–7)  |  Angelica (code) + Giovanni (tests)
 
@@ -82,33 +93,47 @@ See `docs/SCHEMAS.md` for the full column mapping.
 | 4.4 anomaly_scorer.py — MSE → score [0,1] | Angelica | dev3-model-scorer |
 | 4.5 shap_explainer.py — per-feature attribution | Angelica | dev3-model-shap |
 | 4.6 llm_explainer.py — Ollama client + fallback | Angelica | dev3-model-llm |
+| 4.7 c3p_miner.py — contiguous trigram mining, Laplace surprisal, Redis store | Angelica | dev3-model-c3p |
+| 4.8 ctgan_augmenter.py — adversarial validation (normal data only) | Angelica | dev3-model-ctgan |
+| 4.9 ensemble.py — weighted score merge, is_anomaly threshold | Angelica | dev3-model-ensemble |
 | TEST 4.1 test_data_preparation.py | Giovanni | dev1-tests-models |
 | TEST 4.2 test_model_architecture.py | Giovanni | dev1-tests-models |
 | TEST 4.5 test_shap_explainer.py | Giovanni | dev1-tests-models |
 | TEST 4.6 test_llm_explainer.py (mock Ollama) | Giovanni | dev1-tests-models |
+| TEST 4.7 test_anomaly_scorer.py | Giovanni | dev1-tests-models |
+| TEST 4.8 test_c3p_miner.py | Giovanni | dev1-tests-models |
+| TEST 4.9 test_ctgan_augmenter.py | Giovanni | dev1-tests-models |
+| TEST 4.10 test_ensemble.py | Giovanni | dev1-tests-models |
 
 ### Phase 5 — API & Dashboard (Week 8)  |  Angelica
 
 | Task | Branch |
 |------|--------|
 | 5.1 FastAPI main.py — POST /predict, GET /health, GET /sessions/{id} | dev3-api |
-| 5.2 Basic HTML alert dashboard | dev3-api-dashboard |
+| 5.2 Lightweight HTML alert page served by FastAPI (dev/demo view — separate from Kibana SOC dashboard) | dev3-api-dashboard |
+| TEST 5.1 test_api.py — POST /predict (mocked model), GET /health, GET /sessions/{id} | Giovanni | dev1-tests-api |
+
+> **Note:** Kibana remains the production SOC dashboard; 5.2 is a lightweight FastAPI-served
+> HTML page for dev and demo use only. `GET /sessions/{id}` is a read-only lookup — SOC analysts
+> use it to drill into full session details (events, scores, timeline) from a Kibana alert.
 
 ### Phase 6 — Integration & E2E Tests (Week 9)  |  All team
 
 | Task | Owner | Branch |
 |------|-------|--------|
-| 6.1 End-to-end test: Kafka → Spark → Model → API → alert | Giovanni leads | dev1-tests-e2e |
-| 6.2 CERT dataset validation run | Giovanni + Angelica | dev1-tests-e2e |
+| 6.1 `tests/test_e2e/test_pipeline_e2e.py` — Kafka → Spark → Model → API → Elasticsearch alert (all mocked except Kafka+ES containers) | Giovanni | dev1-tests-e2e |
+| 6.2 CERT dataset validation run — load CERT r4.2 CSVs, run full pipeline, measure F1/precision/recall | Giovanni + Angelica | dev1-tests-e2e |
+| 6.3 Kibana index pattern setup for `uba-alerts` + Grafana dashboard import | Giovanni | dev1-infra-docker |
 
 ### Phase 7 — Evaluation & Hardening (Week 10)  |  All team
 
 | Task | Owner | Branch |
 |------|-------|--------|
-| 7.1 Performance tuning — Spark parallelism, Kafka partitions | Giovanni + Guri | respective |
-| 7.2 Model evaluation — F1, precision, recall on CERT | Angelica + Giovanni | dev3-model-eval |
-| 7.3 Final documentation + deployment guide | Angelica | dev3-docs |
-| 7.4 XAI validation — explanation quality vs triage time | Angelica + Giovanni | dev3-model-eval |
+| 7.1 Performance tuning — Kafka partition count, Spark parallelism (`spark.default.parallelism`) | Giovanni | dev1-infra-docker |
+| 7.1 Performance tuning — Spark pipeline micro-batch interval, session window tuning | Guri | dev2-processing-spark |
+| 7.2 Model evaluation — F1, precision, recall on CERT r4.2 held-out set; target F1 ≥ 0.7, FPR ≤ 5% | Angelica + Giovanni | dev3-model-eval |
+| 7.3 Final documentation + deployment guide (README.md, docker-compose prod notes) | Angelica | dev3-docs |
+| 7.4 XAI validation — for 20 sampled alerts: verify SHAP top feature matches human expectation; measure mean LLM explanation generation time; acceptance: all 20 explanations non-empty, mean time ≤ LLM_TIMEOUT_SECONDS | Angelica + Giovanni | dev3-model-eval |
 
 ---
 
@@ -116,13 +141,16 @@ See `docs/SCHEMAS.md` for the full column mapping.
 
 | Module | Key tests |
 |--------|-----------|
-| `log_generator.py` | all 8 event types, sequential timestamps, anomaly rate configurable, CERT adapter produces identical schema |
+| `log_generator.py` | all 8 event types, sequential timestamps, anomaly rate configurable, CERT adapter produces identical schema, normal/anomalous written to correct directories |
 | `kafka_setup.py` | all 3 topics created, correct partition count, connectivity verified |
 | `sessionizer.py` | idle timeout split, unique UUID session_id, single-event sessions valid |
 | `features.py` | time_delta_s correct, consistent encoding, no NaN, seq_len matches events |
-| `lstm_autoencoder.py` | encoder output `[batch, latent_dim]`, decoder reconstructs `[batch, seq_len, feature_dim]` |
-| `anomaly_scorer.py` | score in [0,1], anomalous input scores higher than normal baseline |
-| `c3p_miner.py` | known pattern detected, unseen pattern scores high, Redis read/write works |
+| `data_loader.py` | padding to 50 timesteps with 0.0, truncation from end for long sessions, train/val split ratio correct, training data is normal-only |
+| `lstm_autoencoder.py` | encoder output `[batch, latent_dim]`, decoder reconstructs `[batch, seq_len, feature_dim]`, 2-layer architecture verified, dropout active during training |
+| `trainer.py` | early stopping triggers after patience epochs, MLflow run logged with correct experiment name, optimizer is Adam with lr=1e-3, batch size matches env var, trainer never imports ctgan_augmenter |
+| `anomaly_scorer.py` | score in [0,1], percentile curve stored and loaded correctly, anomalous input scores strictly higher than normal baseline, error above max training error returns 1.0 |
+| `c3p_miner.py` | trigram extraction correct count and order, known pattern scores low, unseen pattern scores high, Laplace smoothing prevents division errors, session <3 events returns 0.0, Redis read/write works |
+| `ctgan_augmenter.py` | output has 250 columns matching input schema, adversarial validation returns AUC float in [0,1], deterministic with same seed, never imported by trainer.py |
 | `ensemble.py` | weights sum 1.0, correct formula, threshold produces correct `is_anomaly` |
-| `shap_explainer.py` | 5 feature keys present, deterministic output |
-| `llm_explainer.py` | non-empty string returned, falls back on HTTP 503, never raises exception |
+| `shap_explainer.py` | attribution dict keys match the 5 feature names, values sum to ≈ ensemble_score, output is deterministic |
+| `llm_explainer.py` | returns non-empty string, falls back when Ollama unavailable (mock HTTP 503), never raises exception |

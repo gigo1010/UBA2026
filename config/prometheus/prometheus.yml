@@ -12,8 +12,3 @@ scrape_configs:
     static_configs:
       - targets: ["app:8001"]
     metrics_path: /metrics
-```
-
-Save it as `prometheus.yml` inside the `config\prometheus\` folder inside your project. The full path should be:
-```
-C:\Users\Geo\Documents\UBA2026\config\prometheus\prometheus.yml

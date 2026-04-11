@@ -1,0 +1,40 @@
+{
+  "topics": [
+    {
+      "name": "auth-events",
+      "partitions": 3,
+      "replication_factor": 1,
+      "config": {
+        "retention.ms": "604800000",
+        "cleanup.policy": "delete"
+      },
+      "description": "Login/logout events — login_success, login_fail"
+    },
+    {
+      "name": "file-events",
+      "partitions": 3,
+      "replication_factor": 1,
+      "config": {
+        "retention.ms": "604800000",
+        "cleanup.policy": "delete"
+      },
+      "description": "File and process events — file_read, file_write, file_delete, process_exec"
+    },
+    {
+      "name": "network-events",
+      "partitions": 3,
+      "replication_factor": 1,
+      "config": {
+        "retention.ms": "604800000",
+        "cleanup.policy": "delete"
+      },
+      "description": "Network events — net_connect, net_upload"
+    }
+  ],
+  "notes": {
+    "internal_bootstrap": "kafka:29092",
+    "external_bootstrap": "localhost:9092",
+    "auto_create_topics": false,
+    "created_by": "scripts/kafka_setup.py"
+  }
+}

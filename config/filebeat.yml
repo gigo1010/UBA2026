@@ -1,0 +1,29 @@
+# config/filebeat.yml — Filebeat configuration placeholder
+#
+# NOT ACTIVE — this file is a placeholder only.
+# Filebeat integration is enabled in Phase 4+.
+#
+# When active, Filebeat will tail host log files and forward events
+# to the same Kafka topics as log_generator.py:
+#   auth-events   — login/logout records
+#   file-events   — file access records
+#   network-events — network connection records
+#
+# Events must conform to the Kafka Event schema defined in docs/SCHEMAS.md.
+# Raw usernames must be pseudonymized before forwarding (never in Kafka).
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# PLACEHOLDER CONFIGURATION — do not enable in production without review
+# ─────────────────────────────────────────────────────────────────────────────
+
+filebeat.inputs: []
+
+output.kafka:
+  # Use KAFKA_BOOTSTRAP_SERVERS_INTERNAL when running inside Docker
+  hosts: ["${KAFKA_BOOTSTRAP_SERVERS_INTERNAL:kafka:29092}"]
+  topic: "auth-events"   # placeholder — per-event routing added in Phase 4
+  required_acks: 1
+  compression: gzip
+
+logging.level: info
+logging.to_files: false

@@ -1,11 +1,18 @@
-:__pycache__/
+__pycache__/
 *.pyc
 .env
 venv/
-data/raw/
-data/sessions/
+# Data directories — ignore actual data, keep directory scaffold
+data/raw/normal/*
+!data/raw/normal/.gitkeep
+data/raw/anomalous/*
+!data/raw/anomalous/.gitkeep
+data/raw/cert/
+data/sessions/*
+!data/sessions/.gitkeep
 *.parquet
 *.csv
+*.ndjson
 models/saved/
 *.h5
 *.pkl
@@ -16,4 +23,6 @@ Thumbs.db
 .vscode/
 .idea/
 .claudecode
+.coverage
+htmlcov/
 
