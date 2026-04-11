@@ -325,10 +325,11 @@ services:
       ENSEMBLE_C3P_WEIGHT: "0.4"
       # Session
       SESSION_IDLE_TIMEOUT_MINUTES: "30"
-      # Spark (Task 7.1 — parallelism tuning)
+      # Spark (Task 7.1 — parallelism + micro-batch tuning)
       SPARK_CHECKPOINT_PATH: /tmp/uba-pipeline-checkpoint
       SPARK_DEFAULT_PARALLELISM: "18"
       SPARK_SQL_SHUFFLE_PARTITIONS: "18"
+      SPARK_MICRO_BATCH_INTERVAL: "30 seconds"   # increase for lower throughput / decrease for lower latency
       # Data paths (Linux paths inside container)
       DATA_RAW_PATH: /app/data/raw
       DATA_RAW_NORMAL_PATH: /app/data/raw/normal
