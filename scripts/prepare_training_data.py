@@ -4,8 +4,15 @@ Run once after log_generator.py synthetic, before trainer.py:
 
     docker-compose exec app python scripts/prepare_training_data.py
 
-Reads:  DATA_RAW_NORMAL_PATH   (default /app/data/raw/normal)   *.ndjson
-Writes: DATA_RAW_NORMAL_PATH/features.parquet
+Reads:  DATA_RAW_NORMAL_PATH        (default /app/data/raw/normal)   *.ndjson
+Writes: DATA_RAW_NORMAL_PATH/features/features.parquet
+
+The Parquet is written to a dedicated subdirectory so that pq.read_table()
+in data_loader.py only sees Parquet files (not the .ndjson files alongside them).
+Pass that subdirectory to the trainer:
+
+    from src.models.trainer import train
+    train(parquet_path="/app/data/raw/normal/features")
 """
 
 import json
@@ -68,7 +75,12 @@ def main() -> int:
         for f in features
     ]
 
-    out_path = NORMAL_PATH / "features.parquet"
+    # Write to a dedicated subdirectory — keeps .ndjson and .parquet files
+    # separate so pq.read_table() in data_loader.py doesn't choke on NDJSON.
+    features_dir = NORMAL_PATH / "features"
+    features_dir.mkdir(exist_ok=True)
+    out_path = features_dir / "features.parquet"
+
     schema = pa.schema([
         pa.field("session_id", pa.string()),
         pa.field("user_id",    pa.string()),
@@ -78,6 +90,11 @@ def main() -> int:
     ])
     pq.write_table(pa.Table.from_pylist(rows, schema=schema), str(out_path))
     logger.info("Written %d feature records to %s", len(rows), out_path)
+    logger.info(
+        "Next step: docker-compose exec app python -c "
+        "\"from src.models.trainer import train; train(parquet_path='%s')\"",
+        features_dir,
+    )
     return 0
 
 
