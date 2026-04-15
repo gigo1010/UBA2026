@@ -43,8 +43,8 @@ logger = logging.getLogger("xai_validation")
 
 _MLFLOW_RUN_ID: str = os.getenv("MLFLOW_RUN_ID", "")
 _MLFLOW_URI: str = os.getenv(
-    "MLFLOW_TRACKING_URI_EXTERNAL",
-    os.getenv("MLFLOW_TRACKING_URI_INTERNAL", "http://localhost:5000"),
+    "MLFLOW_TRACKING_URI_INTERNAL",
+    os.getenv("MLFLOW_TRACKING_URI_EXTERNAL", "http://localhost:5000"),
 )
 _LLM_TIMEOUT: int = int(os.getenv("LLM_TIMEOUT_SECONDS", "10"))
 
@@ -255,9 +255,11 @@ def run_validation() -> int:
 
     logger.info("Running SHAP + LLM on %d sessions …", len(anomalous_records))
 
-    for record in anomalous_records:
+    for idx, record in enumerate(anomalous_records, 1):
         pattern: str = record.get("pattern", "unknown")
         tensor = _pad(record["sequence"])
+
+        logger.info("Session %d/%d — pattern=%s  (SHAP …)", idx, len(anomalous_records), pattern)
 
         # SHAP
         try:
@@ -278,6 +280,7 @@ def run_validation() -> int:
         ]
         ensemble_score: float = 0.75  # representative anomalous score for prompt
 
+        logger.info("Session %d/%d — LLM explain …", idx, len(anomalous_records))
         t0 = time.monotonic()
         explanation = llm_explainer.explain(
             event_sequence=event_types or ["login_success"],

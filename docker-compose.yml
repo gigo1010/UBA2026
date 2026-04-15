@@ -281,6 +281,7 @@ services:
       - uba-net
     volumes:
       - .:/app                 # live-mount the project so code changes are instant
+      - mlflow-data:/mlflow    # share MLflow artifact store with the mlflow container
     working_dir: /app
     environment:
       PYTHONPATH: /app

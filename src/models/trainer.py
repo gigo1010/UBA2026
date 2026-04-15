@@ -14,6 +14,7 @@ CRITICAL:
     - Persistence is via MLflow only — never torch.save().
 """
 
+import json
 import logging
 import os
 import tempfile
@@ -22,6 +23,7 @@ from typing import Optional
 
 import mlflow
 import mlflow.pytorch
+import numpy as np
 import torch
 import torch.nn as nn
 from torch.optim import Adam
@@ -45,6 +47,16 @@ _TRACKING_URI: str = os.getenv(
     os.getenv("MLFLOW_TRACKING_URI_EXTERNAL", "http://localhost:5000"),
 )
 _DEVICE: str = os.getenv("TORCH_DEVICE", "cpu")
+
+# ── Data provenance tags ───────────────────────────────────────────────────────
+# Read at module load time so callers can override via env vars before importing.
+_DATA_TAG: str = os.getenv("TRAIN_DATA_TAG", "normal_only")
+_DATA_SEED: str = os.getenv("TRAIN_DATA_SEED", "42")
+_DATA_ANOMALY_RATIO: str = os.getenv("TRAIN_DATA_ANOMALY_RATIO", "0.0")
+
+# Threshold: mean reconstruction error + N standard deviations over training set.
+_THRESHOLD_SIGMA: float = float(os.getenv("TRAIN_THRESHOLD_SIGMA", "3.0"))
+_THRESHOLD_JSON_PATH: str = os.getenv("THRESHOLD_JSON_PATH", "/app/data/threshold.json")
 
 
 def _run_epoch(
@@ -134,6 +146,13 @@ def train(
             "early_stopping_patience": _PATIENCE,
             "device": str(device),
         })
+        # Tag this run with data provenance so contaminated runs are
+        # distinguishable from clean normal-only runs in the MLflow UI.
+        mlflow.set_tags({
+            "data": _DATA_TAG,
+            "seed": _DATA_SEED,
+            "anomaly_ratio": _DATA_ANOMALY_RATIO,
+        })
 
         # ── Step 3-4: Training loop with early stopping ───────────────────────
         best_val_loss = float("inf")
@@ -186,6 +205,64 @@ def train(
             curve_path = os.path.join(tmp, "percentile_curve.npy")
             scorer.save_curve(curve_path)
             mlflow.log_artifact(curve_path, artifact_path="scorer")
+
+        # ── Step 7: Compute and log reconstruction error threshold ────────────
+        # Threshold = mean + THRESHOLD_SIGMA * std over normal training errors.
+        # Also saved as threshold.json for evaluate.py to consume.
+        curve = scorer.percentile_curve
+        if curve is not None and len(curve) > 0:
+            err_mean = float(np.mean(curve))
+            err_std  = float(np.std(curve))
+            err_p95  = float(np.percentile(curve, 95))
+            threshold_val = float(err_mean + _THRESHOLD_SIGMA * err_std)
+
+            mlflow.log_metrics({
+                "recon_error_mean": err_mean,
+                "recon_error_std":  err_std,
+                "recon_error_p95":  err_p95,
+                "recon_error_threshold_mean_plus_3std": threshold_val,
+            })
+
+            threshold_payload = {
+                "mean": err_mean,
+                "std":  err_std,
+                "p95":  err_p95,
+                "threshold": threshold_val,
+                "sigma": _THRESHOLD_SIGMA,
+                "run_id": run_id,
+                "data_tag": _DATA_TAG,
+                "anomaly_ratio": _DATA_ANOMALY_RATIO,
+                "seed": _DATA_SEED,
+            }
+
+            with tempfile.TemporaryDirectory() as tmp2:
+                tj_path = os.path.join(tmp2, "threshold.json")
+                with open(tj_path, "w") as fh:
+                    json.dump(threshold_payload, fh, indent=2)
+                mlflow.log_artifact(tj_path, artifact_path="")
+
+                # Also write to the configured path for evaluate.py
+                try:
+                    import pathlib
+                    pathlib.Path(_THRESHOLD_JSON_PATH).parent.mkdir(
+                        parents=True, exist_ok=True
+                    )
+                    pathlib.Path(_THRESHOLD_JSON_PATH).write_text(
+                        json.dumps(threshold_payload, indent=2),
+                        encoding="utf-8",
+                    )
+                    logger.info("threshold.json written to %s", _THRESHOLD_JSON_PATH)
+                except OSError as exc:
+                    logger.warning(
+                        "Could not write threshold.json to %s: %s",
+                        _THRESHOLD_JSON_PATH, exc,
+                    )
+
+            logger.info(
+                "Threshold: mean=%.6f  std=%.6f  p95=%.6f  "
+                "mean+%gσ=%.6f",
+                err_mean, err_std, err_p95, _THRESHOLD_SIGMA, threshold_val,
+            )
 
         logger.info("MLflow run %s completed — best_val_loss=%.6f", run_id, best_val_loss)
 
