@@ -1,5 +1,6 @@
 import logging
 import math
+import os
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -37,14 +38,21 @@ _HIGH_SENSITIVITY_KEYWORDS: frozenset[str] = frozenset([
 # Normalization cap for byte counts (100 MB)
 _MAX_BYTES: float = 100_000_000.0
 
+# Normalization cap for inter-event time delta.
+# SESSION_IDLE_TIMEOUT_MINUTES defines the maximum gap before a new session
+# is started, so any gap ≥ this value is effectively "maximum separation".
+# log1p scaling: 0s→0.0, ~30s→0.25, ~300s→0.77, 1800s→1.0
+_MAX_DELTA_S: float = float(os.getenv("SESSION_IDLE_TIMEOUT_MINUTES", "30")) * 60.0
+_LOG1P_MAX_DELTA_S: float = math.log1p(_MAX_DELTA_S)
+
 
 class FeatureEngineer:
     """Extracts per-event 5-feature sequences from sessionized event data.
 
     Each event in a session is mapped to a 5-dimensional feature vector:
-        [0] event_type_encoded   — int, label-encoded 0–7
-        [1] time_delta_s         — float, seconds since the previous event
-        [2] hour_of_day          — int, 0–23 (UTC)
+        [0] event_type_encoded   — float, label-encoded 0–7 divided by 7 → [0.0, 1.0]
+        [1] time_delta_s         — float, log1p-normalized inter-event gap → [0.0, 1.0]
+        [2] hour_of_day          — float, UTC hour 0–23 divided by 23 → [0.0, 1.0]
         [3] resource_sensitivity — float, 0.0–1.0
         [4] bytes_normalized     — float, 0.0–1.0 (log1p-scaled)
 
@@ -104,9 +112,9 @@ class FeatureEngineer:
             metadata: dict[str, Any] = event.get("metadata") or {}
 
             vec: list[float] = [
-                float(EVENT_TYPE_ENCODING.get(event_type, 0)),
+                float(EVENT_TYPE_ENCODING.get(event_type, 0)) / 7.0,
                 self._time_delta_s(ts_ms, prev_ts_ms),
-                float((ts_ms // 3_600_000) % 24),
+                float((ts_ms // 3_600_000) % 24) / 23.0,
                 self._resource_sensitivity(event_type, resource),
                 self._bytes_normalized(metadata.get("bytes", 0)),
             ]
@@ -123,7 +131,21 @@ class FeatureEngineer:
 
     @staticmethod
     def _time_delta_s(ts_ms: int, prev_ts_ms: int | None) -> float:
-        """Compute seconds elapsed since the previous event.
+        """Compute normalized inter-event time delta in [0, 1].
+
+        Uses log1p scaling capped at SESSION_IDLE_TIMEOUT_MINUTES (default
+        30 min = 1800 s) so that the maximum normal session gap maps to 1.0.
+
+        Normalization prevents the raw-seconds scale (0–1800) from dominating
+        the MSE reconstruction error and masking the other 4 features.
+        Consistent with _bytes_normalized() which also uses log1p scaling.
+
+        Examples:
+            0 s  (first event / padding) → 0.000
+            1 s  (rapid attack burst)    → 0.094
+            30 s (fast normal event)     → 0.296
+            300 s (typical event gap)   → 0.767
+            1800 s (idle timeout cap)   → 1.000
 
         Args:
             ts_ms: Current event timestamp in epoch milliseconds.
@@ -131,11 +153,12 @@ class FeatureEngineer:
                         the first event in the session.
 
         Returns:
-            Elapsed seconds (0.0 for the first event).
+            Normalized inter-event time in [0.0, 1.0].
         """
         if prev_ts_ms is None:
             return 0.0
-        return max(0.0, (ts_ms - prev_ts_ms) / 1000.0)
+        raw_s = max(0.0, (ts_ms - prev_ts_ms) / 1000.0)
+        return min(1.0, math.log1p(raw_s) / _LOG1P_MAX_DELTA_S)
 
     @staticmethod
     def _resource_sensitivity(event_type: str, resource: str) -> float:

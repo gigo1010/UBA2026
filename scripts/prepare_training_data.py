@@ -38,9 +38,12 @@ NORMAL_PATH = pathlib.Path(os.getenv("DATA_RAW_NORMAL_PATH", "/app/data/raw/norm
 
 def main() -> int:
     # ── Load events ───────────────────────────────────────────────────────
-    ndjson_files = sorted(NORMAL_PATH.glob("*.ndjson"))
+    ndjson_files = sorted(
+        f for f in NORMAL_PATH.glob("*.ndjson")
+        if "CONTAMINATED" not in f.name
+    )
     if not ndjson_files:
-        logger.error("No .ndjson files found in %s — run log_generator.py first.", NORMAL_PATH)
+        logger.error("No clean .ndjson files found in %s — run generate_clean_training_data.py first.", NORMAL_PATH)
         return 1
 
     events = []

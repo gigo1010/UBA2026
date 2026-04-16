@@ -122,7 +122,9 @@ class Decoder(nn.Module):
         # Expand latent to [batch, seq_len, latent_dim]
         z_repeated = z.unsqueeze(1).expand(-1, self.seq_len, -1)
         out, _ = self.lstm(z_repeated)  # [batch, seq_len, hidden_dim]
-        reconstruction: torch.Tensor = self.output_fc(out)
+        # sigmoid bounds output to [0, 1] — matching the [0, 1] input feature range
+        # so MSE reconstruction error stays in [0, 1] and the percentile curve is valid.
+        reconstruction: torch.Tensor = torch.sigmoid(self.output_fc(out))
         return reconstruction
 
 

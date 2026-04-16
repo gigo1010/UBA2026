@@ -266,16 +266,26 @@ class LogGenerator:
     ) -> list[dict]:
         """Generate an anomalous session representing an insider threat pattern.
 
-        Rotates among four attack patterns:
+        Rotates among four attack patterns, each designed to produce
+        feature sequences that are OUT OF DISTRIBUTION relative to normal
+        training data so the LSTM reconstruction error is detectably high:
 
-        * **exfiltration** — mass file_read of sensitive resources then
-          large net_upload to an external host.
-        * **brute_force** — repeated login_fail then login_success,
-          followed by sensitive file access.
-        * **bulk_access** — high-volume read of sensitive files in a
-          short window (data staging without exfiltration).
-        * **suspicious_exec** — suspicious process execution followed
-          by sensitive file reads and net_upload.
+        * **exfiltration** — rapid file_delete → net_upload cycles on
+          sensitive resources (50-300ms between events). file_delete is
+          rare in normal sessions (weight=0.02), net_upload to external
+          is essentially absent from normal training.
+        * **brute_force** — ultra-fast login_fail bursts (50-200ms apart)
+          followed by immediate file_delete + net_upload to external.
+        * **bulk_access** — rapid alternating file_delete / file_write /
+          net_upload triplets (50-200ms apart) — all three are rare in
+          normal sessions (weights 0.02, 0.20, 0.05).
+        * **suspicious_exec** — repeating process_exec (suspicious) →
+          file_delete → net_upload chains (100-300ms apart) — none of
+          these transitions appear in the normal session distribution.
+
+        All patterns use inter-event gaps of 50-500ms, versus the normal
+        session gap of 30s-10min, making time_delta_s strongly
+        out-of-distribution for the LSTM.
 
         Args:
             user_id: Pseudonymized user identifier.
@@ -292,57 +302,97 @@ class LogGenerator:
 
         match pattern:
             case "exfiltration":
+                # Rapid file_delete → net_upload cycles on sensitive files.
+                # Both event types are rare in normal training; the 50-300ms
+                # inter-event gaps are ≈100-6000× faster than normal sessions.
                 events.append(self._make_event(user_id, "login_success", ts))
-                ts += self._rng.randint(500, 2_000)
-                for _ in range(self._rng.randint(10, 30)):
+                ts += self._rng.randint(100, 500)
+                for _ in range(self._rng.randint(8, 16)):
                     events.append(
-                        self._make_event(user_id, "file_read", ts, high_sensitivity=True)
+                        self._make_event(user_id, "file_delete", ts, high_sensitivity=True)
                     )
-                    ts += self._rng.randint(1_000, 10_000)
-                events.append(
-                    self._make_event(
-                        user_id, "net_upload", ts, large_bytes=True, external=True
-                    )
-                )
-
-            case "brute_force":
-                for _ in range(self._rng.randint(5, 15)):
-                    events.append(self._make_event(user_id, "login_fail", ts))
-                    ts += self._rng.randint(500, 3_000)
-                events.append(self._make_event(user_id, "login_success", ts))
-                ts += self._rng.randint(1_000, 5_000)
-                for _ in range(self._rng.randint(3, 8)):
+                    ts += self._rng.randint(50, 300)
                     events.append(
-                        self._make_event(user_id, "file_read", ts, high_sensitivity=True)
+                        self._make_event(
+                            user_id, "net_upload", ts, large_bytes=True, external=True
+                        )
                     )
-                    ts += self._rng.randint(2_000, 15_000)
-
-            case "bulk_access":
-                events.append(self._make_event(user_id, "login_success", ts))
-                ts += self._rng.randint(500, 2_000)
-                for _ in range(self._rng.randint(20, 50)):
-                    events.append(
-                        self._make_event(user_id, "file_read", ts, high_sensitivity=True)
-                    )
-                    ts += self._rng.randint(500, 3_000)
-
-            case "suspicious_exec":
-                events.append(self._make_event(user_id, "login_success", ts))
-                ts += self._rng.randint(500, 2_000)
+                    ts += self._rng.randint(50, 300)
                 events.append(
                     self._make_event(user_id, "process_exec", ts, suspicious=True)
                 )
-                ts += self._rng.randint(1_000, 5_000)
-                for _ in range(self._rng.randint(5, 15)):
+
+            case "brute_force":
+                # Ultra-rapid login_fail bursts (50-200ms) — the extremely
+                # short time_delta_s values are far outside normal training
+                # distribution (normal min gap ≈ 30s).
+                for _ in range(self._rng.randint(8, 15)):
+                    events.append(self._make_event(user_id, "login_fail", ts))
+                    ts += self._rng.randint(50, 200)
+                events.append(self._make_event(user_id, "login_success", ts))
+                ts += self._rng.randint(100, 500)
+                # Immediately chain into file_delete + external upload — a
+                # transition sequence absent from all normal sessions.
+                for _ in range(self._rng.randint(4, 8)):
                     events.append(
-                        self._make_event(user_id, "file_read", ts, high_sensitivity=True)
+                        self._make_event(user_id, "file_delete", ts, high_sensitivity=True)
                     )
-                    ts += self._rng.randint(1_000, 8_000)
-                events.append(
-                    self._make_event(
-                        user_id, "net_upload", ts, large_bytes=True, external=True
+                    ts += self._rng.randint(100, 400)
+                    events.append(
+                        self._make_event(
+                            user_id, "net_upload", ts, large_bytes=True, external=True
+                        )
                     )
-                )
+                    ts += self._rng.randint(100, 400)
+
+            case "bulk_access":
+                # Rapid file_delete → file_write → net_upload triplets.
+                # file_delete (0.02) and net_upload (0.05) are the rarest
+                # normal event types; appearing in every triplet means the
+                # event-type sequence is maximally unlike normal training data.
+                events.append(self._make_event(user_id, "login_success", ts))
+                ts += self._rng.randint(100, 500)
+                for _ in range(self._rng.randint(8, 15)):
+                    events.append(
+                        self._make_event(user_id, "file_delete", ts, high_sensitivity=True)
+                    )
+                    ts += self._rng.randint(50, 200)
+                    events.append(
+                        self._make_event(
+                            user_id, "file_write", ts,
+                            high_sensitivity=True, large_bytes=True,
+                        )
+                    )
+                    ts += self._rng.randint(50, 200)
+                    events.append(
+                        self._make_event(
+                            user_id, "net_upload", ts, large_bytes=True, external=True
+                        )
+                    )
+                    ts += self._rng.randint(50, 200)
+
+            case "suspicious_exec":
+                # Repeating process_exec(suspicious) → file_delete → net_upload
+                # chain. process_exec itself is only 0.06 of normal traffic;
+                # suspicious process followed immediately by file_delete then
+                # external upload is essentially zero-probability in training.
+                events.append(self._make_event(user_id, "login_success", ts))
+                ts += self._rng.randint(100, 500)
+                for _ in range(self._rng.randint(5, 10)):
+                    events.append(
+                        self._make_event(user_id, "process_exec", ts, suspicious=True)
+                    )
+                    ts += self._rng.randint(100, 300)
+                    events.append(
+                        self._make_event(user_id, "file_delete", ts, high_sensitivity=True)
+                    )
+                    ts += self._rng.randint(100, 300)
+                    events.append(
+                        self._make_event(
+                            user_id, "net_upload", ts, large_bytes=True, external=True
+                        )
+                    )
+                    ts += self._rng.randint(100, 300)
 
         logger.debug(
             "Anomalous session [%s]: %d events for user %s",

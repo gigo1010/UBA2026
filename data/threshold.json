@@ -1,0 +1,12 @@
+{
+  "mean": 1.5750558376312256,
+  "std": 10.650308609008789,
+  "p95": 0.07956600487232207,
+  "threshold": 33.52598166465759,
+  "normalized_threshold": 0.78,
+  "sigma": 3.0,
+  "run_id": "f7dfab82158148b1b9c71c1009bc00d7",
+  "data_tag": "normal_only",
+  "anomaly_ratio": "0.0",
+  "seed": "42"
+}

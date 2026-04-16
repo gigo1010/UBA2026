@@ -529,9 +529,14 @@ def main() -> int:
     raw_errors = run_inference(model, tensors)
     print(f"Step e: done. errors shape={raw_errors.shape}", flush=True)
 
-    # Fix threshold scale: threshold.json stores raw MSE; scorer outputs [0,1].
-    # Use the configured ANOMALY_THRESHOLD (default 0.65) for normalized scores.
-    normalized_threshold = _DEFAULT_THRESHOLD
+    # Use normalized_threshold from threshold.json if present, otherwise fall
+    # back to the ANOMALY_THRESHOLD env var (default 0.65).
+    if _THRESHOLD_JSON.exists():
+        with _THRESHOLD_JSON.open() as fh:
+            _tj = json.load(fh)
+        normalized_threshold = float(_tj.get("normalized_threshold", _DEFAULT_THRESHOLD))
+    else:
+        normalized_threshold = _DEFAULT_THRESHOLD
     print(f"Using normalized threshold: {normalized_threshold} (raw MSE threshold was {threshold:.4f})", flush=True)
 
     # Step f-g — Compute metrics
