@@ -196,6 +196,37 @@ def load_malicious_windows(answers_file: pathlib.Path) -> MaliciousWindows:
     return dict(windows)
 
 
+def load_malicious_event_ids(answers_dir: pathlib.Path) -> frozenset[str]:
+    """Load exact malicious event IDs from per-insider scenario CSVs.
+
+    Reads all CSV files under answers_dir/r4.2-*/ directories.
+    Each file has rows:  event_type, event_id, date, user, pc, ...
+    The event_id (column 1) matches the 'id' field in the main CERT CSVs.
+
+    Args:
+        answers_dir: Path to the CERT answers/ directory.
+
+    Returns:
+        Frozenset of event ID strings (e.g. '{K3V4-Y4OK65SI-1583GEOQ}').
+    """
+    event_ids: set[str] = set()
+    for scenario_dir in sorted(answers_dir.glob("r4.2-*")):
+        if not scenario_dir.is_dir():
+            continue
+        for csv_file in scenario_dir.glob("*.csv"):
+            with csv_file.open(newline="", encoding="utf-8") as fh:
+                for row in csv.reader(fh):
+                    if len(row) >= 2:
+                        eid = row[1].strip()
+                        if eid:
+                            event_ids.add(eid)
+    logger.info(
+        "Loaded %d malicious event IDs from scenario CSVs in %s",
+        len(event_ids), answers_dir,
+    )
+    return frozenset(event_ids)
+
+
 # ── Event loading ─────────────────────────────────────────────────────────────
 
 _MAX_NORMAL_USERS: int = int(os.getenv("CERT_MAX_NORMAL_USERS", "200"))
@@ -447,21 +478,38 @@ def build_sessions(events: list[dict]) -> list[dict]:
 def _is_malicious_session(
     session: dict,
     windows: MaliciousWindows,
+    malicious_event_ids: frozenset[str] | None = None,
 ) -> bool:
-    """Return True if the session falls within a known malicious activity window.
+    """Return True if the session is a known malicious insider session.
 
-    A session is anomalous when:
-      1. Its user_id matches a known malicious user, AND
-      2. Its session_start timestamp falls within at least one of that
-         user's malicious activity windows (start_ms ≤ session_start ≤ end_ms).
+    Two modes:
+      - Window mode (default, malicious_event_ids=None):
+          Session is anomalous if the user is a known insider AND session_start
+          falls within their malicious activity window.
+      - Strict mode (malicious_event_ids is provided):
+          Session is anomalous if it contains at least one event whose cert_id
+          appears in the set of exact scenario event IDs.  This is more precise
+          because insiders do normal work too — only the specific malicious events
+          should label a session as anomalous.
 
     Args:
-        session: Sessionized session dict with user_id and session_start fields.
+        session: Sessionized session dict.
         windows: Malicious user windows from load_malicious_windows().
+        malicious_event_ids: Frozenset of exact event IDs from scenario CSVs,
+            or None to use window-based labeling.
 
     Returns:
-        True if the session is within a malicious window.
+        True if the session should be labelled anomalous.
     """
+    if malicious_event_ids is not None:
+        # Strict mode: check for exact malicious event IDs in session events
+        for event in session.get("events", []):
+            cert_id = (event.get("metadata") or {}).get("cert_id", "")
+            if cert_id and cert_id in malicious_event_ids:
+                return True
+        return False
+
+    # Window mode: user + time window check
     user_windows = windows.get(session.get("user_id", ""))
     if not user_windows:
         return False
@@ -472,16 +520,21 @@ def _is_malicious_session(
 def featurize_sessions(
     sessions: list[dict],
     windows: MaliciousWindows,
+    malicious_event_ids: frozenset[str] | None = None,
 ) -> tuple[list[torch.Tensor], list[int]]:
     """Extract feature tensors and ground-truth labels from sessions.
 
-    A session is labelled anomalous (1) if its user_id is a known malicious
-    user AND the session falls within that user's activity window.
-    All other sessions are labelled normal (0).
+    A session is labelled anomalous (1) based on the labeling mode:
+      - Window mode (default): user is a known insider AND session_start is
+        within that user's malicious activity window.
+      - Strict mode (malicious_event_ids provided): session contains at least
+        one event whose cert_id is in the scenario event ID set.
 
     Args:
         sessions: Sessionized session dicts.
         windows: Malicious user windows from load_malicious_windows().
+        malicious_event_ids: Frozenset of exact scenario event IDs for strict
+            labeling, or None to use window-based labeling.
 
     Returns:
         Tuple of (tensors, labels).
@@ -494,7 +547,9 @@ def featurize_sessions(
     feature_records = engineer.extract_features(sessions)
 
     session_label_map: dict[str, int] = {
-        s["session_id"]: (1 if _is_malicious_session(s, windows) else 0)
+        s["session_id"]: (
+            1 if _is_malicious_session(s, windows, malicious_event_ids) else 0
+        )
         for s in sessions
     }
 
@@ -680,12 +735,25 @@ def main() -> int:
 
     # Step a — Load ground truth
     print("Step a: loading malicious user activity windows …", flush=True)
+    _strict_labels: bool = os.getenv("CERT_STRICT_LABELS", "").lower() in ("1", "true", "yes")
     try:
         malicious_windows = load_malicious_windows(_ANSWERS_FILE)
     except FileNotFoundError as exc:
         logger.error("%s", exc)
         return 1
     print(f"Step a: {len(malicious_windows)} malicious users loaded.", flush=True)
+
+    malicious_event_ids: frozenset[str] | None = None
+    if _strict_labels:
+        answers_dir = _ANSWERS_FILE.parent
+        malicious_event_ids = load_malicious_event_ids(answers_dir)
+        print(
+            f"Step a: strict labeling ON — {len(malicious_event_ids)} "
+            "malicious event IDs loaded from scenario CSVs.",
+            flush=True,
+        )
+    else:
+        print("Step a: window labeling mode (set CERT_STRICT_LABELS=1 for strict).", flush=True)
 
     # Step b — Discover all raw user IDs and build allowed set
     print("Step b: discovering CERT users …", flush=True)
@@ -719,7 +787,7 @@ def main() -> int:
 
     # Step d — Featurize + label
     print("Step d: featurizing and labelling …", flush=True)
-    tensors, labels = featurize_sessions(sessions, malicious_windows)
+    tensors, labels = featurize_sessions(sessions, malicious_windows, malicious_event_ids)
     if not tensors:
         logger.error("No usable sessions after featurization.")
         return 1
@@ -754,6 +822,7 @@ def main() -> int:
         mlflow.log_metrics({k: v for k, v in metrics.items() if isinstance(v, (int, float))})
         mlflow.set_tags({
             "cert_validation": "done",
+            "cert_labeling_mode": "strict_event_id" if _strict_labels else "window",
             "cert_f1": f"{metrics['cert_f1']:.4f}",
             "cert_fpr": f"{metrics['cert_fpr']:.4f}",
             "cert_slo_f1_pass":  str(metrics["cert_f1"]  >= 0.70),
