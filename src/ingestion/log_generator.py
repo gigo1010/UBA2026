@@ -36,16 +36,19 @@ EVENT_TYPES: list[str] = [
     "process_exec",
 ]
 
-# Sampling weights for normal sessions (must sum to 1.0)
+# Sampling weights for normal sessions — calibrated to CERT r4.2 statistics
+# (Stage 4 redesign: CERT normal breakdown from analyze_cert_stats.py Stage 1)
+# CERT: net_upload 55%, net_connect 11%, login_success 10%, file_write 9%,
+#       file_read 9%, login_fail 8%, file_delete ~0%, process_exec ~0%
 _NORMAL_WEIGHTS: list[float] = [
-    0.20,  # login_success
-    0.02,  # login_fail
-    0.30,  # file_read
-    0.20,  # file_write
-    0.02,  # file_delete
-    0.15,  # net_connect
-    0.05,  # net_upload
-    0.06,  # process_exec
+    0.09,  # login_success  (was 0.20 — CERT shows ~10%)
+    0.07,  # login_fail     (was 0.02 — CERT shows ~8%)
+    0.08,  # file_read      (was 0.30 — CERT shows ~9%)
+    0.08,  # file_write     (was 0.20 — CERT shows ~9%)
+    0.01,  # file_delete    (was 0.02 — near-zero in CERT)
+    0.10,  # net_connect    (was 0.15 — CERT shows ~11%)
+    0.55,  # net_upload     (was 0.05 — CERT shows ~55%)
+    0.02,  # process_exec   (was 0.06 — near-zero in CERT)
 ]
 
 # Resource pools
@@ -237,9 +240,12 @@ class LogGenerator:
     ) -> list[dict]:
         """Generate a plausible normal user session.
 
-        Sessions start with a login_success event, followed by 5–20
-        work events sampled from the normal-weight distribution, with
-        30-second to 10-minute gaps between events.
+        Calibrated to CERT r4.2 statistics (Stage 4 redesign):
+        - Session length: geometric-like distribution (median≈2 events, p95≈11)
+          matching CERT's short-session profile (median=1, p95=11).
+        - Inter-event timing: lognormal with median≈164s, σ≈1.26, capped at 1800s,
+          matching CERT normal timing (p50=164s, p95=1304s).
+        - Event weights: dominated by net_upload (~55%) matching CERT normal.
 
         Args:
             user_id: Pseudonymized user identifier.
@@ -251,41 +257,75 @@ class LogGenerator:
         events: list[dict] = []
         ts = start_time_ms
 
-        events.append(self._make_event(user_id, "login_success", ts))
-        ts += self._rng.randint(1_000, 5_000)
+        # Sessions often start with a login (but not always, matching CERT)
+        if self._rng.random() < 0.70:
+            events.append(self._make_event(user_id, "login_success", ts))
+            ts += self._cert_gap_ms()
 
-        for _ in range(self._rng.randint(5, 20)):
+        # CERT session lengths: min=1, median≈2, p75≈4, p95≈11
+        # Geometric-like: most sessions are short, long tail
+        n_events = min(int(self._rng.expovariate(1 / 4.0)) + 1, 20)
+
+        for _ in range(n_events):
             event_type = self._rng.choices(EVENT_TYPES, weights=_NORMAL_WEIGHTS)[0]
             events.append(self._make_event(user_id, event_type, ts))
-            ts += self._rng.randint(30_000, 600_000)
+            ts += self._cert_gap_ms()
+
+        if not events:
+            # Edge case: at least one event per session
+            events.append(self._make_event(user_id, "net_upload", ts))
 
         return events
+
+    def _cert_gap_ms(self) -> int:
+        """Sample an inter-event gap matching CERT r4.2 timing distribution.
+
+        Uses lognormal(μ=5.10, σ=1.26) which gives median≈164s and p95≈1304s,
+        matching the Stage 1 statistical profile. Caps at 1800s (idle timeout).
+
+        Returns:
+            Gap in milliseconds.
+        """
+        raw_s = self._rng.lognormvariate(5.10, 1.26)
+        capped_s = min(raw_s, 1800.0)
+        return max(1000, int(capped_s * 1000))
 
     def _generate_anomalous_session(
         self, user_id: str, start_time_ms: int
     ) -> list[dict]:
-        """Generate an anomalous session representing an insider threat pattern.
+        """Generate an anomalous session representing a CERT r4.2-style insider threat.
 
-        Rotates among four attack patterns, each designed to produce
-        feature sequences that are OUT OF DISTRIBUTION relative to normal
-        training data so the LSTM reconstruction error is detectably high:
+        Stage 4 redesign: patterns now use human-speed timing (minutes, not
+        milliseconds) and are calibrated to the trigram over-representations
+        found in CERT r4.2 Stage 1 analysis.  The discriminative signal is the
+        event_type SEQUENCE, not the inter-event timing gap.
 
-        * **exfiltration** — rapid file_delete → net_upload cycles on
-          sensitive resources (50-300ms between events). file_delete is
-          rare in normal sessions (weight=0.02), net_upload to external
-          is essentially absent from normal training.
-        * **brute_force** — ultra-fast login_fail bursts (50-200ms apart)
-          followed by immediate file_delete + net_upload to external.
-        * **bulk_access** — rapid alternating file_delete / file_write /
-          net_upload triplets (50-200ms apart) — all three are rare in
-          normal sessions (weights 0.02, 0.20, 0.05).
-        * **suspicious_exec** — repeating process_exec (suspicious) →
-          file_delete → net_upload chains (100-300ms apart) — none of
-          these transitions appear in the normal session distribution.
+        Four patterns, each targeting specific insider trigrams from CERT:
 
-        All patterns use inter-event gaps of 50-500ms, versus the normal
-        session gap of 30s-10min, making time_delta_s strongly
-        out-of-distribution for the LSTM.
+        * **credential_abuse** — multiple login_fail bursts → login_success →
+          sensitive file access.  Targets trigrams:
+          login_fail→login_fail→login_success (6.8×),
+          login_fail→login_success→file_read (7.7×).
+
+        * **login_chain_exfil** — repeated re-login then immediate file
+          access + net_upload.  Targets trigrams:
+          login_success→login_success→file_read (25.6×),
+          login_success→login_success→file_write (5.4×).
+
+        * **file_staging** — alternating file_write / file_read / file_write
+          then bulk upload.  Targets trigrams:
+          file_write→file_read→file_write (4.9×),
+          file_read→file_write→net_upload,
+          net_upload→file_write→net_upload (3.5×).
+
+        * **write_then_exfil** — interleaved net_upload and file_write bursts.
+          Targets trigrams:
+          net_upload→file_write→net_upload (3.5×),
+          net_upload→net_upload→file_write (3.2×),
+          file_write→net_upload→net_upload (3.2×).
+
+        All patterns use human-speed gaps (_cert_gap_ms) so that timing is NOT
+        the discriminative signal — the LSTM must learn from event sequences.
 
         Args:
             user_id: Pseudonymized user identifier.
@@ -295,104 +335,134 @@ class LogGenerator:
             Ordered list of event dicts conforming to the Kafka Event schema.
         """
         pattern = self._rng.choice(
-            ["exfiltration", "brute_force", "bulk_access", "suspicious_exec"]
+            ["credential_abuse", "login_chain_exfil", "file_staging", "write_then_exfil"]
         )
         events: list[dict] = []
         ts = start_time_ms
 
         match pattern:
-            case "exfiltration":
-                # Rapid file_delete → net_upload cycles on sensitive files.
-                # Both event types are rare in normal training; the 50-300ms
-                # inter-event gaps are ≈100-6000× faster than normal sessions.
-                events.append(self._make_event(user_id, "login_success", ts))
-                ts += self._rng.randint(100, 500)
-                for _ in range(self._rng.randint(8, 16)):
-                    events.append(
-                        self._make_event(user_id, "file_delete", ts, high_sensitivity=True)
-                    )
-                    ts += self._rng.randint(50, 300)
+            case "credential_abuse":
+                # Multiple login_fail bursts → login_success → file access.
+                # CERT trigrams: login_fail→login_fail→login_success (6.8×),
+                #                login_fail→login_success→file_read/write (7.7×).
+                # The repeated fail→success→read sequence is rare in normal
+                # sessions because normal sessions rarely have login_fail inside
+                # the session body.
+                for _ in range(self._rng.randint(2, 3)):
+                    # Burst of login failures
+                    n_fails = self._rng.randint(3, 6)
+                    for _ in range(n_fails):
+                        events.append(self._make_event(user_id, "login_fail", ts))
+                        ts += self._cert_gap_ms()
+                    # Eventually succeeds
+                    events.append(self._make_event(user_id, "login_success", ts))
+                    ts += self._cert_gap_ms()
+                    # Then accesses sensitive files — the suspicious part
+                    for _ in range(self._rng.randint(2, 4)):
+                        etype = self._rng.choice(["file_read", "file_write"])
+                        events.append(
+                            self._make_event(user_id, etype, ts, high_sensitivity=True)
+                        )
+                        ts += self._cert_gap_ms()
+                # Optional exfiltration at end
+                if self._rng.random() < 0.6:
                     events.append(
                         self._make_event(
                             user_id, "net_upload", ts, large_bytes=True, external=True
                         )
                     )
-                    ts += self._rng.randint(50, 300)
-                events.append(
-                    self._make_event(user_id, "process_exec", ts, suspicious=True)
-                )
 
-            case "brute_force":
-                # Ultra-rapid login_fail bursts (50-200ms) — the extremely
-                # short time_delta_s values are far outside normal training
-                # distribution (normal min gap ≈ 30s).
-                for _ in range(self._rng.randint(8, 15)):
-                    events.append(self._make_event(user_id, "login_fail", ts))
-                    ts += self._rng.randint(50, 200)
+            case "login_chain_exfil":
+                # Repeated re-login then immediate sensitive file access.
+                # CERT trigrams: login_success→login_success→file_read (25.6×),
+                #                login_success→login_success→file_write (5.4×).
+                # Normal sessions only login once at the start; re-logging in
+                # the middle of a session is a strong insider signal.
                 events.append(self._make_event(user_id, "login_success", ts))
-                ts += self._rng.randint(100, 500)
-                # Immediately chain into file_delete + external upload — a
-                # transition sequence absent from all normal sessions.
-                for _ in range(self._rng.randint(4, 8)):
+                ts += self._cert_gap_ms()
+                for _ in range(self._rng.randint(3, 5)):
+                    # Re-login (unusual — normal users don't re-authenticate mid-session)
+                    events.append(self._make_event(user_id, "login_success", ts))
+                    ts += self._cert_gap_ms()
+                    # Immediately access sensitive resource
+                    etype = self._rng.choice(["file_read", "file_write"])
                     events.append(
-                        self._make_event(user_id, "file_delete", ts, high_sensitivity=True)
+                        self._make_event(user_id, etype, ts, high_sensitivity=True)
                     )
-                    ts += self._rng.randint(100, 400)
-                    events.append(
-                        self._make_event(
-                            user_id, "net_upload", ts, large_bytes=True, external=True
+                    ts += self._cert_gap_ms()
+                    # Sometimes upload
+                    if self._rng.random() < 0.5:
+                        events.append(
+                            self._make_event(
+                                user_id, "net_upload", ts, large_bytes=True, external=True
+                            )
                         )
-                    )
-                    ts += self._rng.randint(100, 400)
+                        ts += self._cert_gap_ms()
 
-            case "bulk_access":
-                # Rapid file_delete → file_write → net_upload triplets.
-                # file_delete (0.02) and net_upload (0.05) are the rarest
-                # normal event types; appearing in every triplet means the
-                # event-type sequence is maximally unlike normal training data.
+            case "file_staging":
+                # Alternating file_write / file_read / file_write then bulk upload.
+                # CERT trigrams: file_write→file_read→file_write (4.9×),
+                #                file_read→file_write→net_upload,
+                #                net_upload→file_write→net_upload (3.5×).
+                # Represents an insider collecting and staging data before exfil.
                 events.append(self._make_event(user_id, "login_success", ts))
-                ts += self._rng.randint(100, 500)
-                for _ in range(self._rng.randint(8, 15)):
+                ts += self._cert_gap_ms()
+                for _ in range(self._rng.randint(4, 7)):
+                    # file_write → file_read → file_write alternation
                     events.append(
-                        self._make_event(user_id, "file_delete", ts, high_sensitivity=True)
+                        self._make_event(user_id, "file_write", ts, high_sensitivity=True)
                     )
-                    ts += self._rng.randint(50, 200)
+                    ts += self._cert_gap_ms()
+                    events.append(
+                        self._make_event(user_id, "file_read", ts, high_sensitivity=True)
+                    )
+                    ts += self._cert_gap_ms()
                     events.append(
                         self._make_event(
                             user_id, "file_write", ts,
                             high_sensitivity=True, large_bytes=True,
                         )
                     )
-                    ts += self._rng.randint(50, 200)
+                    ts += self._cert_gap_ms()
+                # Bulk upload at the end
+                for _ in range(self._rng.randint(2, 4)):
                     events.append(
                         self._make_event(
                             user_id, "net_upload", ts, large_bytes=True, external=True
                         )
                     )
-                    ts += self._rng.randint(50, 200)
+                    ts += self._cert_gap_ms()
 
-            case "suspicious_exec":
-                # Repeating process_exec(suspicious) → file_delete → net_upload
-                # chain. process_exec itself is only 0.06 of normal traffic;
-                # suspicious process followed immediately by file_delete then
-                # external upload is essentially zero-probability in training.
+            case "write_then_exfil":
+                # Interleaved net_upload and file_write — bulk staged exfiltration.
+                # CERT trigrams: net_upload→file_write→net_upload (3.5×),
+                #                net_upload→net_upload→file_write (3.2×),
+                #                file_write→net_upload→net_upload (3.2×).
+                # Differs from normal (which is mostly pure net_upload runs)
+                # by the file_write events interspersed with uploads.
                 events.append(self._make_event(user_id, "login_success", ts))
-                ts += self._rng.randint(100, 500)
-                for _ in range(self._rng.randint(5, 10)):
-                    events.append(
-                        self._make_event(user_id, "process_exec", ts, suspicious=True)
-                    )
-                    ts += self._rng.randint(100, 300)
-                    events.append(
-                        self._make_event(user_id, "file_delete", ts, high_sensitivity=True)
-                    )
-                    ts += self._rng.randint(100, 300)
+                ts += self._cert_gap_ms()
+                for _ in range(self._rng.randint(5, 9)):
                     events.append(
                         self._make_event(
                             user_id, "net_upload", ts, large_bytes=True, external=True
                         )
                     )
-                    ts += self._rng.randint(100, 300)
+                    ts += self._cert_gap_ms()
+                    # Occasional file_write breaks the pure upload stream
+                    if self._rng.random() < 0.6:
+                        events.append(
+                            self._make_event(
+                                user_id, "file_write", ts, high_sensitivity=True
+                            )
+                        )
+                        ts += self._cert_gap_ms()
+                    events.append(
+                        self._make_event(
+                            user_id, "net_upload", ts, large_bytes=True, external=True
+                        )
+                    )
+                    ts += self._cert_gap_ms()
 
         logger.debug(
             "Anomalous session [%s]: %d events for user %s",
