@@ -16,7 +16,7 @@
 #   ollama        Local LLM server (Mistral 7B)         → localhost:11434
 #   prometheus    Metrics collection                    → localhost:9090
 #   grafana       Observability dashboards              → localhost:3000
-#   app           Main Python application container     (no exposed port — use exec)
+#   app           Main Python application container     → localhost:8000 (FastAPI)
 # ──────────────────────────────────────────────────────────────────────────
 
 networks:
@@ -279,6 +279,8 @@ services:
     container_name: app
     networks:
       - uba-net
+    ports:
+      - "8000:8000"           # FastAPI — open http://localhost:8000 in browser
     volumes:
       - .:/app                 # live-mount the project so code changes are instant
       - mlflow-data:/mlflow    # share MLflow artifact store with the mlflow container
