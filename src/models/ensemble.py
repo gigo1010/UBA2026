@@ -75,7 +75,8 @@ class EnsembleScorer:
             else float(os.getenv("ANOMALY_THRESHOLD_C3P", "0.65"))
         )
         # Read SCORING_MODE fresh at init so tests can monkeypatch it
-        self._scoring_mode: str = scoring_mode or os.getenv("SCORING_MODE", "ensemble")
+        self._scoring_mode: str = scoring_mode or os.getenv("SCORING_MODE", "dual")
+        self._lstm_enabled: bool = os.getenv("LSTM_INFERENCE_ENABLED", "true").lower() == "true"
         self._lstm_disabled_logged: bool = False
 
         logger.info(
@@ -96,7 +97,7 @@ class EnsembleScorer:
             lstm_anomaly, c3p_anomaly, trigger_source, threshold.
         """
         # ── LSTM standby mode ─────────────────────────────────────────────────
-        lstm_enabled: bool = os.getenv("LSTM_INFERENCE_ENABLED", "true").lower() == "true"
+        lstm_enabled: bool = self._lstm_enabled
 
         if not lstm_enabled:
             if not self._lstm_disabled_logged:
@@ -145,6 +146,8 @@ class EnsembleScorer:
             "c3p_anomaly": c3p_anomaly,
             "trigger_source": trigger_source,
             "threshold": self._threshold,
+            "threshold_lstm": self._threshold_lstm,
+            "threshold_c3p": self._threshold_c3p,
         }
 
     @property
