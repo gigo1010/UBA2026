@@ -36,17 +36,25 @@ EVENT_TYPES: list[str] = [
     "process_exec",
 ]
 
-# Sampling weights for normal sessions (must sum to 1.0)
+# Sampling weights for normal sessions (must sum to 1.0).
+# Calibrated against CERT r4.2 Stage 1 statistics:
+#   net_upload=53% of all events, process_exec≈0% (no process monitoring in CERT).
 _NORMAL_WEIGHTS: list[float] = [
-    0.20,  # login_success
-    0.02,  # login_fail
-    0.30,  # file_read
-    0.20,  # file_write
+    0.10,  # login_success
+    0.03,  # login_fail
+    0.14,  # file_read
+    0.10,  # file_write
     0.02,  # file_delete
-    0.15,  # net_connect
-    0.05,  # net_upload
-    0.06,  # process_exec
+    0.07,  # net_connect
+    0.53,  # net_upload   — dominant in CERT r4.2 (email + HTTP uploads)
+    0.01,  # process_exec — CERT has no process monitoring logs
 ]
+
+# CERT timing ratio (after-hours events / business-hours events) = 1.37
+# → ~58% of events fall outside 09:00–17:00 UTC.
+# Business hours weight = 1.0; after-hours weight = 1.37.
+_BUSINESS_HOURS: tuple[int, int] = (9, 17)  # UTC hours [start, end)
+_AFTER_HOURS_WEIGHT: float = 1.37
 
 # Resource pools
 _WORKSTATIONS: list[str] = [f"WS-{i:03d}" for i in range(1, 51)]
@@ -232,14 +240,43 @@ class LogGenerator:
 
     # ── Session builders ─────────────────────────────────────────────────────
 
+    def _biased_start_time_ms(self, base_ms: int) -> int:
+        """Return a session start timestamp biased toward after-hours.
+
+        Samples a random hour weighted by _AFTER_HOURS_WEIGHT so that
+        ~58% of sessions start outside 09:00–17:00 UTC, matching the
+        CERT r4.2 timing ratio of 1.37.
+
+        Args:
+            base_ms: Reference timestamp (epoch ms) — date is preserved.
+
+        Returns:
+            Epoch milliseconds with a CERT-aligned hour-of-day.
+        """
+        hours = list(range(24))
+        start_h, end_h = _BUSINESS_HOURS
+        weights = [
+            1.0 if start_h <= h < end_h else _AFTER_HOURS_WEIGHT
+            for h in hours
+        ]
+        hour = self._rng.choices(hours, weights=weights)[0]
+        minute = self._rng.randint(0, 59)
+        second = self._rng.randint(0, 59)
+        base_s = base_ms // 1000
+        dt = datetime.fromtimestamp(base_s, tz=timezone.utc).replace(
+            hour=hour, minute=minute, second=second, microsecond=0
+        )
+        return int(dt.timestamp() * 1000)
+
     def _generate_normal_session(
         self, user_id: str, start_time_ms: int
     ) -> list[dict]:
         """Generate a plausible normal user session.
 
         Sessions start with a login_success event, followed by 5–20
-        work events sampled from the normal-weight distribution, with
-        30-second to 10-minute gaps between events.
+        work events sampled from the CERT-calibrated weight distribution,
+        with 30-second to 10-minute gaps between events. Start time is
+        biased toward after-hours to match CERT r4.2 timing ratio = 1.37.
 
         Args:
             user_id: Pseudonymized user identifier.
@@ -249,7 +286,7 @@ class LogGenerator:
             Ordered list of event dicts conforming to the Kafka Event schema.
         """
         events: list[dict] = []
-        ts = start_time_ms
+        ts = self._biased_start_time_ms(start_time_ms)
 
         events.append(self._make_event(user_id, "login_success", ts))
         ts += self._rng.randint(1_000, 5_000)
