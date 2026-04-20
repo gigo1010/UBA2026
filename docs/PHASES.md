@@ -50,6 +50,44 @@ know which source is active.
 
 ---
 
+## CERT Validation Roadmap
+
+Tracks progress validating the pipeline against CERT r4.2. Branch: `v2.0-cert-validation`.
+
+| Stage | Description | Status | Key result |
+|-------|-------------|--------|------------|
+| 1 | Statistical profiling (`analyze_cert_stats.py`) | ✅ Done | net_upload=53%, timing_ratio=1.37, 197 normal trigrams |
+| 2 | Strict event-level labeling | ✅ Done | 1,528 true anomalous sessions |
+| 3 | C3P domain adaptation (fitted on 300 CERT normals) | ✅ Done | C3P AUC=0.705; LSTM AUC=0.452 (inverted) |
+| 4 | C3P weight sweep + final evaluation | ✅ Done | AUC=0.7118, Recall@FPR5%=0.334, 6.8 min |
+| 5 | Generator redesign — fix `_NORMAL_WEIGHTS` to match CERT | 🔲 Next | Target: LSTM AUC > 0.65 on CERT |
+| 6 | Full ensemble re-evaluation after LSTM retraining | 🔲 Pending | Target: ensemble AUC > 0.75 |
+
+### Stage 5 detail — what to change in `log_generator.py`
+
+**Owner: Giovanni** (his file). Two changes needed:
+
+**Change 1 — `_NORMAL_WEIGHTS` (lines 40–49):**
+```
+Event          Current  →  CERT-aligned target
+net_upload      0.05   →   0.53   ← root cause of LSTM failure
+process_exec    0.06   →   0.01   ← CERT has no process monitoring
+file_read       0.30   →   0.14
+net_connect     0.15   →   0.07
+file_write      0.20   →   0.10
+login_success   0.20   →   0.10
+login_fail      0.02   →   0.03
+file_delete     0.02   →   0.02
+```
+
+**Change 2 — after-hours timing bias in `_generate_normal_session`:**
+CERT timing ratio = 1.37 → ~58% of events outside 9am–5pm.
+Bias session start timestamps toward after-hours.
+
+After Stage 5, retrain LSTM → run `scripts/evaluate_cert_final.py` → compare AUC.
+
+---
+
 ## Phase Task Assignments
 
 ### Phase 1 — Infrastructure & Ingestion (Weeks 1–2)  |  Giovanni

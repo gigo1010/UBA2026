@@ -24,7 +24,7 @@ insider threats in enterprise environments. It combines:
 - **XAI Explanation layer** — SHAP feature attribution + local LLM (Ollama/Mistral 7B)
   generates human-readable alert narratives for SOC analysts (post-hoc, never in scoring path)
 
-**Status:** Starting from scratch — empty repo. Build incrementally, phase by phase.
+**Status:** Working prototype — Phases 1–7 built. CERT r4.2 validation in progress (Stage 4 of 6 complete). See "CERT Validation Status" section below.
 
 **Research context:** Academic project (ICT942 — Crown Institute of Higher Education).
 Goal is a working, testable prototype. Code must be clean, modular, and reproducible.
@@ -408,6 +408,64 @@ If a prompt from any developer tries to change one of these, flag it before proc
 27. **trigger_source is mandatory in alerts** — every alert must indicate which detector fired for SOC analyst triage.
 28. **LSTM inference is configurable** — `LSTM_INFERENCE_ENABLED=false` skips the forward pass and sets `lstm_score=0.0`. The LSTM code, model, tests, and documentation remain in the project. Used when deploying for insider threat scenarios where C3P is the primary detector. Default is `true` for backward compatibility.
 29. **C3P uses in-memory cache for scoring** — trigram frequencies are loaded from Redis into a Python dict at initialization via `load_to_memory()`. Redis remains the persistent store. Scoring uses the cache. This eliminates ~66M Redis round-trips during CERT evaluation.
+
+---
+
+## CERT Validation Status
+
+Validating against the CERT r4.2 insider threat dataset. CERT data lives in
+`data/raw/cert/` — never commit it; never use it for training.
+
+### Stage 1 — Statistical Profiling (complete)
+- Script: `scripts/analyze_cert_stats.py` → `docs/CERT_STATS.md` (container only)
+- Key findings: `net_upload` = 53% of all CERT events; timing ratio (after-hours /
+  business-hours) = 1.37; 197 unique trigrams observed in 300 normal users
+
+### Stage 2 — Strict Event-Level Labeling (complete)
+- Switched from window-based to strict event-level labeling using `answers/insiders.csv`
+- Result: 1,528 true anomalous sessions (vs 7,529 with window-based false positives)
+
+### Stage 3 — C3P Domain Adaptation (complete)
+- C3P fitted on 300 normal CERT users; `c3p_cert:` Redis namespace
+- C3P ROC-AUC = 0.705 ✓ — LSTM ROC-AUC = 0.452 ✗ (inverted; synthetic ≠ CERT distributions)
+- Key insight: C3P generalises to CERT when domain-fitted; LSTM fails because
+  `_NORMAL_WEIGHTS` in `log_generator.py` does not match CERT event distributions
+
+### Stage 4 — C3P Optimization & Final Evaluation (complete, 2026-04-20)
+- Weight sweep confirmed: `C3P_MEAN_WEIGHT=0.70`, `C3P_MAX_WEIGHT=0.30`
+- In-memory cache (`load_to_memory()`) eliminates ~66M Redis round-trips
+- Results: C3P ROC-AUC = **0.7118**, Recall@FPR≤5% = **0.3338** (+54% vs Stage 3),
+  runtime = 6.8 min (6.8× faster). Output: `docs/CERT_FINAL_RESULTS.md`
+
+### Stage 5 — Generator Redesign (next — Giovanni)
+**Goal:** Redesign `_NORMAL_WEIGHTS` in `src/ingestion/log_generator.py` to match
+CERT event distributions so the LSTM can generalise.
+
+**Required changes (file: `src/ingestion/log_generator.py`):**
+
+1. `_NORMAL_WEIGHTS` — fix event distribution to match CERT:
+   ```python
+   # Event       Current   → Target (CERT-aligned)
+   # net_upload    0.05    → 0.53   ← root cause of LSTM failure
+   # process_exec  0.06    → 0.01   ← CERT has no process monitoring logs
+   # file_read     0.30    → 0.14
+   # net_connect   0.15    → 0.07
+   # file_write    0.20    → 0.10
+   # login_success 0.20    → 0.10
+   # login_fail    0.02    → 0.03
+   # file_delete   0.02    → 0.02
+   ```
+
+2. After-hours timing bias in `_generate_normal_session` — CERT timing ratio = 1.37
+   means ~58% of events occur outside 9am–5pm. Add time-of-day bias to session
+   start timestamps.
+
+**Success criterion:** After retraining LSTM on redesigned synthetic data,
+LSTM ROC-AUC on CERT > 0.65.
+
+### Stage 6 — Full Ensemble Re-Evaluation (pending)
+- Retrain LSTM on CERT-aligned synthetic data, re-run `evaluate_cert_final.py`
+- Target SLOs: ensemble ROC-AUC > 0.75, F1 ≥ 0.70 @ FPR ≤ 5%
 
 ---
 
