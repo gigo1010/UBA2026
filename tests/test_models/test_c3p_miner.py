@@ -35,12 +35,19 @@ class _FakePipeline:
         self._ops.append(("incr", key, amount))
         return self
 
+    def get(self, key: str) -> "_FakePipeline":
+        self._ops.append(("get", key, None))
+        return self
+
     def execute(self) -> list:
         results = []
         for op, key, amount in self._ops:
-            val = int(self._store.get(key, 0)) + amount
-            self._store[key] = str(val)
-            results.append(val)
+            if op == "incr":
+                val = int(self._store.get(key, 0)) + amount
+                self._store[key] = str(val)
+                results.append(val)
+            elif op == "get":
+                results.append(self._store.get(key))
         self._ops.clear()
         return results
 
@@ -56,6 +63,10 @@ class _FakeRedis:
 
     def set(self, key: str, value: str) -> None:
         self._store[key] = str(value)
+
+    def keys(self, pattern: str) -> list[str]:
+        import fnmatch
+        return [k for k in self._store if fnmatch.fnmatch(k, pattern)]
 
     def pipeline(self, transaction: bool = True) -> _FakePipeline:
         return _FakePipeline(self._store)
@@ -229,3 +240,43 @@ class TestC3PMinerSurprisal:
         miner = _make_miner()
         miner.fit([["a", "b", "c"]])
         assert miner._surprisal("a", "b", "c") > 0
+
+
+# ── In-memory cache (Task 2) ──────────────────────────────────────────────────
+
+class TestC3PMinerCache:
+    """Tests for load_to_memory() and in-memory cache behaviour."""
+
+    def test_cache_loaded_after_fit(self) -> None:
+        miner = _make_miner()
+        miner.fit([["a", "b", "c", "d"] for _ in range(5)])
+        assert miner._cache_loaded is True
+
+    def test_cache_loaded_matches_redis_score(self) -> None:
+        """score_session() via cache must equal score via Redis."""
+        fake = _FakeRedis()
+        # Build miner without auto-load so we can compare before/after
+        miner = C3PMiner(redis_client=fake, auto_load_cache=False)
+        sessions = [["a", "b", "c", "d"] for _ in range(10)]
+        miner.fit(sessions)
+
+        # Score without cache (reads Redis directly)
+        miner._cache_loaded = False
+        score_redis = miner.score_session(["a", "b", "c"])
+
+        # Load cache, score again
+        miner.load_to_memory()
+        score_cache = miner.score_session(["a", "b", "c"])
+
+        assert score_cache == pytest.approx(score_redis)
+
+    def test_cache_empty_redis_logs_warning(self, caplog) -> None:
+        """score_session() on a miner with empty Redis logs exactly one warning."""
+        import logging
+        miner = _make_miner(auto_load_cache=False)
+        # No fit — Redis is empty, cache not loaded
+        with caplog.at_level(logging.WARNING, logger="src.models.c3p_miner"):
+            miner.score_session(["a", "b", "c"])
+            miner.score_session(["a", "b", "c"])
+        warnings = [r for r in caplog.records if "cache not loaded" in r.message.lower()]
+        assert len(warnings) == 1  # logged only once (_cache_warn_logged flag)

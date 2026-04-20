@@ -402,6 +402,12 @@ If a prompt from any developer tries to change one of these, flag it before proc
 21. **C3P pattern store uses Redis interface** — implementation swappable to RocksDB without changing callers
 22. **LLM is explanation-only** — `llm_explainer.py` is called exclusively after `is_anomaly` is determined. Must never influence `ensemble_score`, `is_anomaly`, or any threshold. Always return `LLM_FALLBACK_EXPLANATION` rather than raising an exception.
 23. **SHAP runs before LLM and feeds the prompt** — `shap_explainer.py` computes per-feature attribution and passes top-3 features into the LLM prompt template.
+24. **Scoring mode defaults to dual-detector** — each detector has its own threshold; alert fires on OR logic. Legacy weighted ensemble is available via `SCORING_MODE=ensemble`.
+25. **LSTM detects distributed anomalies** — sessions where the entire behavioral pattern deviates (automated attacks, scripts).
+26. **C3P detects embedded anomalies** — sessions with sparse malicious events hidden in normal activity (insider threats).
+27. **trigger_source is mandatory in alerts** — every alert must indicate which detector fired for SOC analyst triage.
+28. **LSTM inference is configurable** — `LSTM_INFERENCE_ENABLED=false` skips the forward pass and sets `lstm_score=0.0`. The LSTM code, model, tests, and documentation remain in the project. Used when deploying for insider threat scenarios where C3P is the primary detector. Default is `true` for backward compatibility.
+29. **C3P uses in-memory cache for scoring** — trigram frequencies are loaded from Redis into a Python dict at initialization via `load_to_memory()`. Redis remains the persistent store. Scoring uses the cache. This eliminates ~66M Redis round-trips during CERT evaluation.
 
 ---
 

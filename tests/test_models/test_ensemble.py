@@ -147,3 +147,32 @@ class TestEnsembleScorerReturnDict:
     def test_ensemble_score_is_float(self) -> None:
         result = EnsembleScorer().score(0.5, 0.5)
         assert isinstance(result["ensemble_score"], float)
+
+
+# ── LSTM standby mode ─────────────────────────────────────────────────────────
+
+class TestLSTMStandbyMode:
+    """Tests for LSTM_INFERENCE_ENABLED=false behaviour (Task 1)."""
+
+    def test_lstm_disabled_score_is_zero(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("LSTM_INFERENCE_ENABLED", "false")
+        scorer = EnsembleScorer()
+        result = scorer.score(lstm_score=0.9, c3p_score=0.3)
+        assert result["lstm_score"] == pytest.approx(0.0)
+        assert result["lstm_anomaly"] is False
+
+    def test_lstm_disabled_c3p_still_works(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("LSTM_INFERENCE_ENABLED", "false")
+        scorer = EnsembleScorer(
+            threshold_c3p=0.65,
+            scoring_mode="dual",
+        )
+        result = scorer.score(lstm_score=0.9, c3p_score=0.8)
+        assert result["is_anomaly"] is True
+        assert result["trigger_source"] == "c3p"
+
+    def test_lstm_enabled_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("LSTM_INFERENCE_ENABLED", raising=False)
+        scorer = EnsembleScorer()
+        result = scorer.score(lstm_score=0.5, c3p_score=0.0)
+        assert result["lstm_score"] == pytest.approx(0.5)
