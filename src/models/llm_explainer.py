@@ -29,7 +29,7 @@ _OLLAMA_URL: str = os.getenv(
     os.getenv("OLLAMA_URL_EXTERNAL", "http://localhost:11434"),
 )
 _LLM_MODEL: str = os.getenv("LLM_MODEL", "mistral")
-_TIMEOUT: int = int(os.getenv("LLM_TIMEOUT_SECONDS", "10"))
+_TIMEOUT: int = int(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
 _FALLBACK: str = os.getenv(
     "LLM_FALLBACK_EXPLANATION",
     "Anomalous behavioral pattern detected.",
@@ -38,13 +38,17 @@ _FALLBACK: str = os.getenv(
 _GENERATE_ENDPOINT = "/api/generate"
 
 _PROMPT_TEMPLATE = """\
-You are a security analyst assistant. Summarise the following insider threat alert in 2-3 sentences for a SOC analyst. Be specific about which behaviours are suspicious.
+You are a security analyst assistant reviewing an insider threat alert. Write 2-3 concise sentences for a SOC analyst. Be specific — name the exact event types observed and explain why they are suspicious.
 
-Session event sequence: {event_sequence}
-Anomaly score: {ensemble_score:.2f} (scale 0.0–1.0, higher = more anomalous)
-Top contributing features: {shap_attribution}
+User session details:
+- Event sequence ({event_count} events): {event_sequence}
+- Dominant event type: {dominant_event} ({dominant_pct:.0f}% of session)
+- C3P anomaly score: {c3p_score:.3f} (pattern unusualness, 0=normal 1=highly anomalous)
+- Ensemble score: {ensemble_score:.3f}
+- Detector that fired: {trigger_source}
+- Top SHAP features driving the score: {shap_attribution}
 
-Write a concise, factual explanation. Do not speculate beyond the data provided.\
+Focus on the specific event pattern. Do not use generic phrases like "anomalous behaviour detected". Name the events.\
 """
 
 
@@ -80,6 +84,8 @@ class LLMExplainer:
         event_sequence: list[str],
         ensemble_score: float,
         shap_attribution: dict[str, float],
+        c3p_score: float = 0.0,
+        trigger_source: Optional[str] = None,
     ) -> str:
         """Generate a natural language explanation for an anomaly alert.
 
@@ -87,18 +93,34 @@ class LLMExplainer:
             event_sequence: Ordered event_type strings from the session.
             ensemble_score: Ensemble anomaly score in [0, 1].
             shap_attribution: Top-3 feature importance dict from SHAPExplainer.
+            c3p_score: C3P pattern anomaly score in [0, 1].
+            trigger_source: Which detector fired — 'lstm', 'c3p', or 'both'.
 
         Returns:
             Natural language explanation string.  Falls back to
             LLM_FALLBACK_EXPLANATION if Ollama is unreachable or returns
             an error — never raises an exception.
         """
+        from collections import Counter
+        event_count = len(event_sequence)
+        dominant_event = "unknown"
+        dominant_pct = 0.0
+        if event_sequence:
+            counts = Counter(event_sequence)
+            dominant_event, dominant_cnt = counts.most_common(1)[0]
+            dominant_pct = 100.0 * dominant_cnt / event_count
+
         prompt = _PROMPT_TEMPLATE.format(
-            event_sequence=", ".join(event_sequence),
+            event_count=event_count,
+            event_sequence=", ".join(event_sequence[-20:]),  # last 20 to avoid token overflow
+            dominant_event=dominant_event,
+            dominant_pct=dominant_pct,
+            c3p_score=c3p_score,
             ensemble_score=ensemble_score,
+            trigger_source=trigger_source or "c3p",
             shap_attribution=", ".join(
                 f"{k}: {v:.3f}" for k, v in shap_attribution.items()
-            ),
+            ) or "not available",
         )
 
         payload = {

@@ -314,6 +314,8 @@ def predict(request: PredictRequest) -> PredictResponse:
             event_sequence=request.event_sequence,
             ensemble_score=ensemble_score,
             shap_attribution=shap_attribution,
+            c3p_score=c3p_score,
+            trigger_source=ensemble_result.get("trigger_source"),
         )
 
     # ── Step 5: Build alert and persist ───────────────────────────────────────
