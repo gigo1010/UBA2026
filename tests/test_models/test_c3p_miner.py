@@ -297,18 +297,26 @@ class TestC3PColabeV4Alignment:
         assert known < unseen
 
     def test_c3p_aggregation_weights(self) -> None:
-        """raw_score == 0.7 × mean_surprisal + 0.3 × max_surprisal — not pure mean or max."""
+        """raw_score == 0.7 × mean_surprisal + 0.3 × max_surprisal — not pure mean or max.
+
+        Requires two trigrams with different frequencies so mean_s != max_s.
+        """
         miner = _make_miner(mean_weight=0.7, max_weight=0.3)
-        miner.fit([["a", "b", "c", "d", "e"] for _ in range(10)])
-        seq = ["a", "b", "c", "d", "e"]
+        # (a,b,c) seen 100× → low surprisal; (b,c,d) seen 1× → high surprisal
+        miner.fit([["a", "b", "c"]] * 100 + [["b", "c", "d"]])
+        seq = ["a", "b", "c", "d"]   # contains both trigrams with different counts
         trigrams = miner.extract_trigrams(seq)
         surprisals = [miner._surprisal(a, b, c) for a, b, c in trigrams]
-        expected = 0.7 * (sum(surprisals) / len(surprisals)) + 0.3 * max(surprisals)
+        assert surprisals[0] != pytest.approx(surprisals[1]), (
+            "trigrams must have different surprisals — check training data"
+        )
+        mean_s = sum(surprisals) / len(surprisals)
+        max_s = max(surprisals)
+        expected = 0.7 * mean_s + 0.3 * max_s
         raw = miner._raw_score(seq)
         assert raw == pytest.approx(expected, rel=1e-6)
-        # Must differ from pure mean and pure max
-        assert raw != pytest.approx(sum(surprisals) / len(surprisals))
-        assert raw != pytest.approx(max(surprisals))
+        assert raw != pytest.approx(mean_s)
+        assert raw != pytest.approx(max_s)
 
     def test_c3p_laplace_smoothing(self) -> None:
         """Unseen trigram probability must be finite and positive (no log(0) crash)."""
@@ -356,18 +364,22 @@ class TestC3PColabeV4Alignment:
 
     def test_c3p_anomalous_scores_higher(self) -> None:
         """After fitting on normal sessions, all-net_upload sessions must score higher
-        than sessions matching the training distribution."""
-        miner = _make_miner()
-        normal_sessions = [
-            ["login_success", "file_read", "file_write", "net_upload"],
-            ["login_success", "file_read", "file_read", "file_write"],
-            ["login_success", "net_connect", "file_read", "net_upload"],
-        ] * 20
-        miner.fit(normal_sessions)
+        than sessions matching the most common training pattern.
 
-        normal_scores = [miner.score_session(s) for s in normal_sessions[:10]]
+        Uses a two-tier training set (80 common + 5 rare) so the percentile curve
+        has a real range: common sessions score ~0.94, unseen anomalous score 1.0.
+        """
+        miner = _make_miner()
+        common_session = ["login_success", "file_read", "net_upload"]
+        rare_session = ["file_delete", "login_fail", "net_upload"]
+        # 80 common + 5 rare → curve has two distinct raw_c3p values
+        miner.fit([common_session] * 80 + [rare_session] * 5)
+
+        # Normal: the dominant training pattern — scores at ~80/85 percentile
+        normal_scores = [miner.score_session(common_session) for _ in range(10)]
+        # Anomalous: never-seen trigram → raw > curve max → 1.0
         anomalous_scores = [
-            miner.score_session(["net_upload", "net_upload", "net_upload", "net_upload"])
+            miner.score_session(["net_upload", "net_upload", "net_upload"])
             for _ in range(10)
         ]
         assert sum(anomalous_scores) / len(anomalous_scores) > sum(normal_scores) / len(normal_scores)
