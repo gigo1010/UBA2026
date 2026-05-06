@@ -316,7 +316,7 @@ services:
       OLLAMA_URL_INTERNAL: http://ollama:11434
       OLLAMA_URL_EXTERNAL: http://localhost:11434
       LLM_MODEL: mistral
-      LLM_TIMEOUT_SECONDS: "10"
+      LLM_TIMEOUT_SECONDS: "60"
       LLM_FALLBACK_EXPLANATION: "Anomalous behavioral pattern detected."
       # Model config
       LSTM_SEQUENCE_LENGTH: "50"

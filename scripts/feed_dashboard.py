@@ -109,8 +109,15 @@ def _stream_user_events(
         if uid in target_users:
             user_events[uid].append(event)
             total += 1
+        if total % 50_000 == 0 and total > 0:
+            logger.info("Streamed %d non-HTTP events so far …", total)
 
+    http_rows = 0
     for event in adapter._stream_http_events():
+        http_rows += 1
+        if http_rows > 5_000_000:
+            logger.info("HTTP row cap reached — stopping")
+            break
         uid = event["user_id"]
         if uid not in target_users:
             continue
@@ -152,7 +159,7 @@ def _post_session(record: dict) -> bool:
         resp = requests.post(
             f"{_API_URL}/predict",
             json=payload,
-            timeout=30,
+            timeout=60,
         )
         if resp.status_code == 200:
             result = resp.json()

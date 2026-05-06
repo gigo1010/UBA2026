@@ -1,6 +1,6 @@
 # CERT r4.2 Final C3P Evaluation Results
 
-**Generated:** 2026-04-20T09:03:33Z  
+**Generated:** 2026-04-20T11:50:25Z  
 **Scoring mode:** C3P standalone (LSTM disabled)  
 **C3P weights:** mean=0.70, max=0.30  
 **Sessions scored:** 1,472,971 (normal=1,471,449, anomalous=1,522)  
@@ -28,7 +28,7 @@
 |---|---|---|---|
 | ROC-AUC | 0.7052 | 0.7118 | ▲0.0066 |
 | Recall at FPR ≤ 5% | 0.216 | 0.334 | ▲0.118 |
-| Runtime | 46 min | 6.8 min | 6.7× faster |
+| Runtime | 46 min | 6.8 min | 6.8× faster |
 | Peak RSS | 4.0 GB | 0.00 GB | 100% reduction |
 | LSTM forward pass | enabled | disabled | — |
 | Redis round-trips | ~66M | 0 (in-memory cache) | — |
