@@ -47,7 +47,7 @@ def _youden_threshold(
     scores: np.ndarray, labels: np.ndarray
 ) -> tuple[float, float, float, float, float]:
     """Return (threshold, recall, fpr, f1, youden_j) for the Youden-optimal
-    threshold within FPR ≤ 5%."""
+    threshold (max J = Recall − FPR) within FPR ≤ 5%."""
     best = {"t": 0.0, "recall": 0.0, "fpr": 1.0, "f1": 0.0, "j": -1.0}
     thresholds = [round(t / 100, 2) for t in range(10, 100)]
 
