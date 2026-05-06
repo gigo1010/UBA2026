@@ -280,3 +280,94 @@ class TestC3PMinerCache:
             miner.score_session(["a", "b", "c"])
         warnings = [r for r in caplog.records if "cache not loaded" in r.message.lower()]
         assert len(warnings) == 1  # logged only once (_cache_warn_logged flag)
+
+
+# ── Colab v4 alignment — 8 required tests ────────────────────────────────────
+
+class TestC3PColabeV4Alignment:
+    """8 tests required to confirm alignment with Colab v4 spec (AUC=0.8925)."""
+
+    def test_c3p_surprisal_formula(self) -> None:
+        """Known trigram surprisal must be strictly less than unseen trigram surprisal."""
+        miner = _make_miner()
+        sessions = [["login_success", "file_read", "net_upload"] for _ in range(5)]
+        miner.fit(sessions)
+        known = miner._surprisal("login_success", "file_read", "net_upload")
+        unseen = miner._surprisal("file_delete", "login_fail", "net_upload")
+        assert known < unseen
+
+    def test_c3p_aggregation_weights(self) -> None:
+        """raw_score == 0.7 × mean_surprisal + 0.3 × max_surprisal — not pure mean or max."""
+        miner = _make_miner(mean_weight=0.7, max_weight=0.3)
+        miner.fit([["a", "b", "c", "d", "e"] for _ in range(10)])
+        seq = ["a", "b", "c", "d", "e"]
+        trigrams = miner.extract_trigrams(seq)
+        surprisals = [miner._surprisal(a, b, c) for a, b, c in trigrams]
+        expected = 0.7 * (sum(surprisals) / len(surprisals)) + 0.3 * max(surprisals)
+        raw = miner._raw_score(seq)
+        assert raw == pytest.approx(expected, rel=1e-6)
+        # Must differ from pure mean and pure max
+        assert raw != pytest.approx(sum(surprisals) / len(surprisals))
+        assert raw != pytest.approx(max(surprisals))
+
+    def test_c3p_laplace_smoothing(self) -> None:
+        """Unseen trigram probability must be finite and positive (no log(0) crash)."""
+        miner = _make_miner()
+        miner.fit([["a", "b", "c"]])
+        surprisal = miner._surprisal("x", "y", "z")
+        assert math.isfinite(surprisal)
+        assert not math.isnan(surprisal)
+        assert surprisal > 0
+
+    def test_c3p_short_session(self) -> None:
+        """Sessions with fewer than 3 events must return exactly 0.0."""
+        miner = _make_miner()
+        miner.fit([["login_success", "file_read", "net_upload"]])
+        assert miner.score_session(["login_success", "file_read"]) == pytest.approx(0.0)
+        assert miner.score_session(["login_success"]) == pytest.approx(0.0)
+        assert miner.score_session([]) == pytest.approx(0.0)
+
+    def test_c3p_normalization_range(self) -> None:
+        """All scores from score_session() must lie in [0.0, 1.0]."""
+        miner = _make_miner()
+        training = [
+            ["login_success", "file_read", "net_upload", "file_write"],
+            ["net_upload", "net_upload", "file_delete", "login_fail"],
+        ] * 10
+        miner.fit(training)
+        test_seqs = [
+            ["login_success", "file_read", "net_upload"],
+            ["file_delete", "login_fail", "login_fail"],
+            ["net_upload", "net_upload", "net_upload"],
+        ]
+        for seq in test_seqs:
+            score = miner.score_session(seq)
+            assert 0.0 <= score <= 1.0, f"score {score} out of [0,1] for {seq}"
+
+    def test_c3p_vocab_512(self) -> None:
+        """C3PMiner must use vocab_size=512 (8^3 event types) by default."""
+        miner = _make_miner()
+        assert miner._vocab_size == 512
+
+    def test_c3p_alpha_1(self) -> None:
+        """C3PMiner must use Laplace smoothing alpha=1.0 by default."""
+        miner = _make_miner()
+        assert miner._alpha == pytest.approx(1.0)
+
+    def test_c3p_anomalous_scores_higher(self) -> None:
+        """After fitting on normal sessions, all-net_upload sessions must score higher
+        than sessions matching the training distribution."""
+        miner = _make_miner()
+        normal_sessions = [
+            ["login_success", "file_read", "file_write", "net_upload"],
+            ["login_success", "file_read", "file_read", "file_write"],
+            ["login_success", "net_connect", "file_read", "net_upload"],
+        ] * 20
+        miner.fit(normal_sessions)
+
+        normal_scores = [miner.score_session(s) for s in normal_sessions[:10]]
+        anomalous_scores = [
+            miner.score_session(["net_upload", "net_upload", "net_upload", "net_upload"])
+            for _ in range(10)
+        ]
+        assert sum(anomalous_scores) / len(anomalous_scores) > sum(normal_scores) / len(normal_scores)
