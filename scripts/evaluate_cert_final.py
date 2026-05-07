@@ -229,8 +229,9 @@ def _session_label_fix5(
         (net_upload or file_delete) AND a data-access event (file_read or
         file_write), OR a process_exec event.
 
-    This produces ~949 anomalous sessions vs ~1,522 with the old event-ID
-    approach, eliminating weak single-event sessions that inflate FNR.
+    NOTE: UserSessionizer stores timestamps in milliseconds (Unix epoch ms).
+    insiders.csv windows are parsed to seconds via datetime.strptime().
+    All event timestamps are divided by 1000 before comparison.
     """
     uid = session.get("user_id", "")
     if uid not in insider_windows:
@@ -240,8 +241,9 @@ def _session_label_fix5(
     if not events:
         return 0
 
-    s_start: float = events[0].get("timestamp", 0.0)
-    s_end: float = events[-1].get("timestamp", 0.0)
+    # Convert ms → s for comparison with window timestamps (seconds)
+    s_start: float = events[0].get("timestamp", 0) / 1000.0
+    s_end: float = events[-1].get("timestamp", 0) / 1000.0
 
     for window in insider_windows[uid]:
         ws: float = window["start"]
@@ -251,7 +253,7 @@ def _session_label_fix5(
         types_in_window: set[str] = {
             e["event_type"]
             for e in events
-            if ws <= e.get("timestamp", 0.0) <= we
+            if ws <= e.get("timestamp", 0) / 1000.0 <= we
         }
         has_exfil = bool(types_in_window & _EXFIL_TYPES)
         has_access = bool(types_in_window & _ACCESS_TYPES)
