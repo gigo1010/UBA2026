@@ -24,14 +24,13 @@ Run:
 """
 
 import csv
-import json
 import logging
 import math
 import os
 import pathlib
 import sys
 import tempfile
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, NamedTuple, Optional
 
@@ -75,10 +74,19 @@ _SWEEP_END: float = 0.95
 _SWEEP_STEP: float = 0.05
 _FPR_BUDGET: float = 0.05
 
-# C3P Redis namespace for CERT-domain model (populated by a CERT-specific fit run)
-_C3P_CERT_FREQ_PREFIX: str = "c3p_cert:freq"
-_C3P_CERT_TOTAL_KEY: str = "c3p_cert:total_count"
-_C3P_CERT_PERCENTILES_KEY: str = "c3p_cert:percentiles"
+# LSTM batch size for inference (larger = faster, uses more RAM)
+_LSTM_BATCH_SIZE: int = int(os.getenv("LSTM_BATCH_SIZE", "256"))
+
+# Fix 5 labeling constants — aligned with Colab v4 approved methodology
+_EXFIL_TYPES: frozenset[str] = frozenset({"net_upload", "file_delete"})
+_ACCESS_TYPES: frozenset[str] = frozenset({"file_read", "file_write"})
+_TS_FORMATS: list[str] = [
+    "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y",
+    "%Y-%m-%d %H:%M:%S", "%Y-%m-%d",
+    "%m/%d/%y %H:%M:%S", "%m/%d/%y",
+]
+_C3P_MEAN_W: float = float(os.getenv("C3P_MEAN_WEIGHT", "0.70"))
+_C3P_MAX_W: float = float(os.getenv("C3P_MAX_WEIGHT", "0.30"))
 
 
 # ── Data structures ────────────────────────────────────────────────────────────
@@ -92,161 +100,7 @@ class ScoredSession(NamedTuple):
     label: int  # 1 = insider, 0 = normal
 
 
-# ── C3P CERT-domain wrapper ────────────────────────────────────────────────────
-
-
-class _CertC3PMiner:
-    """Reads trigram frequencies and percentile curve from the c3p_cert: Redis namespace.
-
-    Populated by a CERT-domain C3P fit run (separate from the production c3p: namespace).
-    Falls back gracefully when Redis is unreachable or keys are absent.
-    """
-
-    def __init__(self) -> None:
-        redis_host: str = os.getenv(
-            "REDIS_HOST_INTERNAL", os.getenv("REDIS_HOST_EXTERNAL", "localhost")
-        )
-        redis_port: int = int(os.getenv("REDIS_PORT", "6379"))
-        self._alpha: float = float(os.getenv("C3P_SMOOTHING_ALPHA", "1.0"))
-        self._vocab_size: int = int(os.getenv("C3P_VOCAB_SIZE", "512"))
-        self._mean_weight: float = float(os.getenv("C3P_MEAN_WEIGHT", "0.7"))
-        self._max_weight: float = float(os.getenv("C3P_MAX_WEIGHT", "0.3"))
-
-        try:
-            import redis as redis_lib
-            self._redis = redis_lib.Redis(
-                host=redis_host, port=redis_port, decode_responses=True
-            )
-            self._redis.ping()
-            self._available = True
-            logger.info("Redis connected at %s:%d for CERT C3P", redis_host, redis_port)
-        except Exception as exc:
-            logger.warning("Redis unavailable (%s) — C3P scores will be 0.0", exc)
-            self._redis = None
-            self._available = False
-
-        self._curve: Optional[list[float]] = self._load_curve()
-
-    def _load_curve(self) -> Optional[list[float]]:
-        if not self._available:
-            return None
-        raw = self._redis.get(_C3P_CERT_PERCENTILES_KEY)
-        if raw:
-            curve = json.loads(raw)
-            logger.info("C3P CERT percentile curve loaded (%d points)", len(curve))
-            return curve
-        logger.warning(
-            "%s not found in Redis — C3P normalisation fallback active",
-            _C3P_CERT_PERCENTILES_KEY,
-        )
-        return None
-
-    def _get_count(self, a: str, b: str, c: str) -> int:
-        if not self._available:
-            return 0
-        val = self._redis.get(f"{_C3P_CERT_FREQ_PREFIX}:{a}:{b}:{c}")
-        return int(val) if val is not None else 0
-
-    def _get_total(self) -> int:
-        if not self._available:
-            return 0
-        val = self._redis.get(_C3P_CERT_TOTAL_KEY)
-        return int(val) if val is not None else 0
-
-    def _surprisal(self, a: str, b: str, c: str) -> float:
-        count = self._get_count(a, b, c)
-        total = self._get_total()
-        prob = (count + self._alpha) / (total + self._alpha * self._vocab_size)
-        return -math.log2(prob)
-
-    def extract_trigrams(self, seq: list[str]) -> list[tuple[str, str, str]]:
-        if len(seq) < 3:
-            return []
-        return [(seq[i], seq[i + 1], seq[i + 2]) for i in range(len(seq) - 2)]
-
-    def score_session(self, event_sequence: list[str]) -> float:
-        if not self._available or self._curve is None:
-            return 0.0
-        trigrams = self.extract_trigrams(event_sequence)
-        if not trigrams:
-            return 0.0
-        total = self._get_total()  # one Redis call per session
-        # Batch-fetch all trigram counts in a single pipeline round-trip
-        pipe = self._redis.pipeline(transaction=False)
-        for a, b, c in trigrams:
-            pipe.get(f"{_C3P_CERT_FREQ_PREFIX}:{a}:{b}:{c}")
-        counts = [int(v) if v is not None else 0 for v in pipe.execute()]
-        surprisals = [
-            -math.log2((cnt + self._alpha) / (total + self._alpha * self._vocab_size))
-            for cnt in counts
-        ]
-        raw = self._mean_weight * float(np.mean(surprisals)) + self._max_weight * float(np.max(surprisals))
-        return self._percentile_rank(raw)
-
-    def _percentile_rank(self, raw: float) -> float:
-        if not self._curve:
-            return float(np.clip(raw / 20.0, 0.0, 1.0))
-        if raw >= self._curve[-1]:
-            return 1.0
-        rank = float(np.searchsorted(self._curve, raw, side="right")) / len(self._curve)
-        return float(np.clip(rank, 0.0, 1.0))
-
-    def fit(self, sequences: list[list[str]]) -> None:
-        """Fit C3P on normal sessions and persist counts + percentile curve to Redis."""
-        if not self._available:
-            logger.warning("Redis unavailable — C3P fit skipped; scores will be 0.0")
-            return
-
-        counts: Counter = Counter()
-        total = 0
-        for seq in sequences:
-            tgs = self.extract_trigrams(seq)
-            counts.update(tgs)
-            total += len(tgs)
-
-        logger.info(
-            "C3P fit: %d sequences, %d trigram occurrences, %d unique trigrams",
-            len(sequences), total, len(counts),
-        )
-
-        pipe = self._redis.pipeline(transaction=False)
-        for (a, b, c), cnt in counts.items():
-            pipe.set(f"{_C3P_CERT_FREQ_PREFIX}:{a}:{b}:{c}", cnt)
-        pipe.set(_C3P_CERT_TOTAL_KEY, total)
-        pipe.execute()
-
-        raw_scores: list[float] = []
-        for seq in sequences:
-            tgs = self.extract_trigrams(seq)
-            if not tgs:
-                continue
-            sups = [
-                -math.log2(
-                    (counts.get((a, b, c), 0) + self._alpha)
-                    / (total + self._alpha * self._vocab_size)
-                )
-                for a, b, c in tgs
-            ]
-            raw_scores.append(
-                self._mean_weight * float(np.mean(sups))
-                + self._max_weight * float(np.max(sups))
-            )
-
-        if raw_scores:
-            self._curve = sorted(raw_scores)
-            self._redis.set(_C3P_CERT_PERCENTILES_KEY, json.dumps(self._curve))
-            logger.info(
-                "C3P percentile curve stored: %d points (p50=%.4f p95=%.4f max=%.4f)",
-                len(self._curve),
-                float(np.median(raw_scores)),
-                float(np.percentile(raw_scores, 95)),
-                self._curve[-1],
-            )
-        else:
-            logger.warning("No sessions with ≥3 events — C3P percentile curve not stored")
-
-
-# ── Label loading ─────────────────────────────────────────────────────────────
+# ── Fix 5 labeling — aligned with Colab v4 approved methodology ───────────────
 
 
 def _pseudonymize(username: str) -> str:
@@ -254,47 +108,86 @@ def _pseudonymize(username: str) -> str:
     return pseudonymize(username, salt=_CERT_SALT)
 
 
-def _load_labels() -> tuple[dict[str, int], bool, str]:
-    """Load ground-truth labels; prefer strict session-level, fall back to broad user-level.
+def _parse_cert_timestamp(date_str: str) -> Optional[float]:
+    """Parse a CERT timestamp string to POSIX float (seconds)."""
+    s = date_str.strip() if date_str else ""
+    if not s or s in ("nan", "None", ""):
+        return None
+    for fmt in _TS_FORMATS:
+        try:
+            from datetime import datetime as _dt
+            return _dt.strptime(s, fmt).timestamp()
+        except (ValueError, TypeError):
+            continue
+    try:
+        v = float(s)
+        if v > 1e9:
+            return v
+    except (ValueError, TypeError):
+        pass
+    return None
 
-    Returns:
-        (label_map, is_strict, note)
-        label_map: session_id → label when strict; user_id → label when broad
-        is_strict: True when strict session-level labels were loaded
-        note: description for the report header
+
+def _load_insider_windows() -> dict[str, list[dict]]:
+    """Load malicious activity windows from insiders.csv keyed by pseudo user ID.
+
+    Returns {pseudo_uid: [{"start": float, "end": float}, ...]} for r4.2 users.
+    Timestamps are POSIX seconds parsed from insiders.csv start/end columns.
     """
-    if _STRICT_LABELS_CSV.exists():
-        label_map: dict[str, int] = {}
-        with _STRICT_LABELS_CSV.open(encoding="utf-8") as fh:
-            for row in csv.DictReader(fh):
-                sid = row.get("session_id", "").strip()
-                lbl = row.get("label", "").strip()
-                if sid and lbl in ("0", "1"):
-                    label_map[sid] = int(lbl)
-        logger.info("Strict labels loaded: %d sessions from %s", len(label_map), _STRICT_LABELS_CSV)
-        return label_map, True, f"Strict session-level labels from `{_STRICT_LABELS_CSV}`"
+    windows: dict[str, list[dict]] = defaultdict(list)
+    skipped = 0
+    if not _CERT_ANSWERS_FILE.exists():
+        logger.warning("insiders.csv not found at %s", _CERT_ANSWERS_FILE)
+        return {}
+    with _CERT_ANSWERS_FILE.open(encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            raw_user = (row.get("user") or row.get("employee") or "").strip()
+            dataset = row.get("dataset", "").strip()
+            if not raw_user or not dataset.startswith("4.2"):
+                continue
+            start_ts = _parse_cert_timestamp(row.get("start", ""))
+            end_ts = _parse_cert_timestamp(row.get("end", ""))
+            if start_ts is None or end_ts is None:
+                skipped += 1
+                continue
+            windows[_pseudonymize(raw_user)].append({"start": start_ts, "end": end_ts})
+    logger.info(
+        "Insider windows loaded: %d users (%d skipped — bad timestamps)",
+        len(windows), skipped,
+    )
+    return dict(windows)
 
-    logger.warning(
-        "%s not found — falling back to broad per-user labels from insiders.csv",
-        _STRICT_LABELS_CSV,
-    )
-    user_map: dict[str, int] = {}
-    insiders_file = _CERT_ANSWERS_FILE
-    if insiders_file.exists():
-        with insiders_file.open(encoding="utf-8") as fh:
-            for row in csv.DictReader(fh):
-                raw_user = row.get("user", "").strip()
-                dataset = row.get("dataset", "").strip()
-                if raw_user and dataset.startswith("4.2"):
-                    user_map[_pseudonymize(raw_user)] = 1
-        logger.info("Broad labels: %d insider users from insiders.csv", len(user_map))
-    else:
-        logger.warning("insiders.csv not found — no ground truth available")
-    note = (
-        "Broad per-user labels from `insiders.csv` "
-        "(strict session-level labels not available — run `scripts/cleanup_cert_labels.py` to generate them)"
-    )
-    return user_map, False, note
+
+def _session_label_fix5(session: dict, insider_windows: dict[str, list[dict]]) -> int:
+    """Fix 5 strict combination labeling — aligned with Colab v4.
+
+    Label = 1 iff:
+      - User has malicious windows in insiders.csv, AND
+      - Session time range overlaps a window, AND
+      - Within the overlap: (exfiltration event AND data-access event) OR process_exec.
+    Event timestamps are in milliseconds; window timestamps are in seconds.
+    """
+    uid = session.get("user_id", "")
+    if uid not in insider_windows:
+        return 0
+    events = session.get("events", [])
+    if not events:
+        return 0
+    s_start = events[0].get("timestamp", 0) / 1000.0
+    s_end = events[-1].get("timestamp", 0) / 1000.0
+    for window in insider_windows[uid]:
+        ws, we = window["start"], window["end"]
+        if s_end < ws or s_start > we:
+            continue
+        types_in_window: set[str] = {
+            e["event_type"]
+            for e in events
+            if ws <= e.get("timestamp", 0) / 1000.0 <= we
+        }
+        if (types_in_window & _EXFIL_TYPES and types_in_window & _ACCESS_TYPES) \
+                or "process_exec" in types_in_window:
+            return 1
+    return 0
 
 
 def _load_insiders_meta() -> dict[str, str]:
@@ -313,29 +206,26 @@ def _load_insiders_meta() -> dict[str, str]:
     return meta
 
 
-def _load_malicious_event_ids() -> frozenset[str]:
-    """Load exact malicious event IDs from CERT r4.2 per-insider scenario CSVs.
+def _extract_c3p_surprisals(session: dict, c3p: Any) -> list[float]:
+    """Compute raw per-trigram surprisal values for a session.
 
-    Returns an empty frozenset when the answers directory or scenario dirs are absent.
-    The returned IDs are matched against event["metadata"]["cert_id"] during scoring.
+    Returns an empty list for sessions with fewer than 3 events (no trigrams).
+    Uses c3p._freq_cache directly (in-memory) to match evaluate_cert_final.py.
     """
-    answers_dir = _CERT_ANSWERS_FILE.parent
-    ids: set[str] = set()
-    if not answers_dir.exists():
-        logger.warning("CERT answers dir not found: %s — inline strict labeling unavailable", answers_dir)
-        return frozenset()
-    for scenario_dir in sorted(answers_dir.glob("r4.2-*")):
-        if not scenario_dir.is_dir():
-            continue
-        for csv_file in scenario_dir.glob("*.csv"):
-            with csv_file.open(newline="", encoding="utf-8") as fh:
-                for row in csv.reader(fh):
-                    if len(row) >= 2:
-                        eid = row[1].strip()
-                        if eid:
-                            ids.add(eid)
-    logger.info("Loaded %d malicious event IDs from CERT r4.2 scenario CSVs", len(ids))
-    return frozenset(ids)
+    event_seq = [e["event_type"] for e in session.get("events", [])]
+    if len(event_seq) < 3:
+        return []
+    try:
+        return [
+            -math.log2(
+                (c3p._freq_cache.get((a, b, c), 0) + c3p._alpha)
+                / (c3p._total_count + c3p._alpha * c3p._vocab_size)
+            )
+            for a, b, c in c3p.extract_trigrams(event_seq)
+        ]
+    except Exception as exc:
+        logger.debug("C3P surprisal failed for %s: %s", session.get("session_id"), exc)
+        return []
 
 
 # ── Model loading ─────────────────────────────────────────────────────────────
@@ -364,84 +254,23 @@ def _load_model_and_scorer() -> tuple[Any, Any]:
     return model, scorer
 
 
-def _load_c3p() -> _CertC3PMiner:
-    return _CertC3PMiner()
-
-
-def _fit_c3p_if_needed(
-    c3p: _CertC3PMiner,
-    user_events: dict[str, list[dict]],
-    insiders_meta: dict[str, str],
-) -> None:
-    """Re-fit C3P on CERT normal sessions when Redis data is absent.
-
-    Reads events already in memory (user_events) to avoid a second streaming pass.
-    Does not pop from user_events — the main scoring loop still needs those events.
-    """
-    if not c3p._available:
-        logger.warning("Redis unavailable — C3P will score 0.0 for all sessions")
-        return
-    existing_total = c3p._get_total()
-    if existing_total > 0 and c3p._curve is not None:
-        logger.info(
-            "C3P CERT model fully loaded (total_count=%d, curve_points=%d)",
-            existing_total, len(c3p._curve),
+def _load_c3p() -> Any:
+    """Load CERT C3P model from Redis into memory for fast in-memory scoring."""
+    from src.models.c3p_miner import C3PMiner
+    c3p = C3PMiner(prefix="c3p_cert", auto_load_cache=True)
+    if not c3p._cache_loaded:
+        logger.error(
+            "C3P CERT model not in Redis (c3p_cert:total_count missing). "
+            "Run the CERT C3P fit first."
         )
-        return
-    if existing_total > 0 and c3p._curve is None:
-        logger.warning(
-            "c3p_cert:total_count=%d but percentile curve missing — re-fitting to rebuild curve",
-            existing_total,
-        )
-
-    logger.warning(
-        "%s missing from Redis — re-fitting C3P on CERT normal sessions …",
-        _C3P_CERT_TOTAL_KEY,
-    )
-    insiders_set = set(insiders_meta.keys())
-    normal_seqs: list[list[str]] = []
-    for uid, events in user_events.items():
-        if uid in insiders_set:
-            continue
-        try:
-            sessions = _sessionize_user(events)
-        except Exception as exc:
-            logger.debug("Sessionization failed for %s during C3P fit: %s", uid, exc)
-            continue
-        for session in sessions:
-            seq = [e["event_type"] for e in session.get("events", [])]
-            if seq:
-                normal_seqs.append(seq)
-
+        sys.exit(1)
     logger.info(
-        "Fitting C3P on %d normal sessions (RSS: %.0f MB)", len(normal_seqs), _rss_mb()
+        "C3P in-memory cache ready: %d trigrams, total_count=%d",
+        len(c3p._freq_cache), c3p._total_count,
     )
-    c3p.fit(normal_seqs)
-    logger.info("C3P re-fit complete (RSS: %.0f MB)", _rss_mb())
+    return c3p
 
 
-def _get_session_label(
-    session: dict,
-    user_label_default: int,
-    is_strict: bool,
-    label_map: dict[str, int],
-    malicious_event_ids: frozenset[str],
-) -> int:
-    """Determine ground-truth label for a single session.
-
-    Priority:
-      1. Strict pre-generated CSV (session_id → label).
-      2. Inline strict labeling via CERT scenario event IDs (metadata.cert_id).
-      3. Broad per-user fallback from insiders.csv (least accurate).
-    """
-    if is_strict:
-        return label_map.get(session.get("session_id", ""), 0)
-    if malicious_event_ids:
-        return 1 if any(
-            e.get("metadata", {}).get("cert_id", "") in malicious_event_ids
-            for e in session.get("events", [])
-        ) else 0
-    return user_label_default
 
 
 # ── Data streaming ────────────────────────────────────────────────────────────
@@ -538,27 +367,42 @@ def _extract_features(session: dict) -> Optional[list[list[float]]]:
         return None
 
 
-def _score_lstm(session: dict, model: Any, scorer: Any) -> float:
+def _score_lstm_batch(
+    features_list: list[Optional[list[list[float]]]],
+    model: Any,
+    scorer: Any,
+) -> list[float]:
+    """Batch LSTM inference — much faster than per-session forward passes.
+
+    Args:
+        features_list: Per-session feature sequences (None → score 0.0).
+        model:         Trained LSTMAutoencoder.
+        scorer:        Fitted AnomalyScorer with percentile curve.
+
+    Returns:
+        List of lstm_score floats in [0, 1].
+    """
     import torch
-    features = _extract_features(session)
-    if not features:
-        return 0.0
-    tensor = torch.tensor(_pad_sequence(features), dtype=torch.float32).unsqueeze(0)
+    scores: list[float] = []
+    n = len(features_list)
     model.eval()
-    with torch.no_grad():
-        recon_error = float(model.reconstruction_error(tensor).cpu().item())
-    return scorer.score(recon_error)
+
+    for start in range(0, n, _LSTM_BATCH_SIZE):
+        chunk = features_list[start:start + _LSTM_BATCH_SIZE]
+        batch = torch.zeros(len(chunk), _SEQ_LEN, _FEATURE_DIM, dtype=torch.float32)
+        for i, features in enumerate(chunk):
+            if features:
+                seq = _pad_sequence(features)
+                batch[i] = torch.tensor(seq, dtype=torch.float32)
+        with torch.no_grad():
+            errs = model.reconstruction_error(batch)  # shape: [batch_size]
+        scores.extend(scorer.score(float(e)) for e in errs.cpu())
+        if (start // _LSTM_BATCH_SIZE) % 500 == 0 and start > 0:
+            logger.info("LSTM batch scoring: %d / %d (%.0f%%)", start, n, 100 * start / n)
+
+    return scores
 
 
-def _score_c3p(session: dict, c3p: _CertC3PMiner) -> float:
-    event_seq = [e["event_type"] for e in session.get("events", [])]
-    if not event_seq:
-        return 0.0
-    try:
-        return c3p.score_session(event_seq)
-    except Exception as exc:
-        logger.debug("C3P scoring failed for %s: %s", session.get("session_id"), exc)
-        return 0.0
 
 
 # ── Metric utilities ──────────────────────────────────────────────────────────
@@ -609,9 +453,14 @@ def _threshold_sweep(scores: list[float], labels: list[int]) -> list[dict[str, A
 
 
 def _find_optimal_threshold(sweep: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return threshold with highest Youden's J (Recall − FPR) within FPR ≤ 5% budget.
+
+    Matches evaluate_cert_final.py / Colab v4 criterion exactly.
+    Falls back to min-FPR row when no threshold satisfies the budget.
+    """
     eligible = [r for r in sweep if r["fpr"] <= _FPR_BUDGET]
     if eligible:
-        return max(eligible, key=lambda r: r["f1"])
+        return max(eligible, key=lambda r: r["recall"] - r["fpr"])
     return min(sweep, key=lambda r: r["fpr"])
 
 
@@ -1146,35 +995,23 @@ def _check_prerequisites() -> bool:
 
 
 def main() -> None:  # noqa: PLR0912, PLR0915
+    # Suppress verbose per-session logging — avoids ~1.4M log writes to mounted filesystem
+    logging.getLogger("src.processing.features").setLevel(logging.WARNING)
+    logging.getLogger("src.processing.sessionizer").setLevel(logging.WARNING)
+
     if not _check_prerequisites():
         logger.info("Skipping — prerequisites not met.")
         return
 
-    label_map, is_strict, label_note = _load_labels()
+    # Fix 5 labeling (Colab v4 aligned): load activity windows from insiders.csv
+    insider_windows = _load_insider_windows()
     insiders_meta = _load_insiders_meta()
     n_insiders = len(insiders_meta)
-
-    # Bug 2 fix: if strict labels CSV is absent, load malicious event IDs for
-    # inline strict session-level labeling instead of the broad per-user fallback.
-    malicious_event_ids: frozenset[str] = frozenset()
-    if not is_strict:
-        malicious_event_ids = _load_malicious_event_ids()
-        if malicious_event_ids:
-            label_note += (
-                f" → inline strict labeling active via {len(malicious_event_ids)}"
-                " CERT scenario event IDs (session_id matching unavailable: UUIDs are random)"
-            )
-            logger.info(
-                "Inline strict labeling active: %d malicious event IDs loaded",
-                len(malicious_event_ids),
-            )
-        else:
-            logger.warning(
-                "No malicious event IDs found — label distribution will be inflated "
-                "(all sessions from insider users marked positive). "
-                "Ensure CERT r4.2 scenario CSVs are present under %s/r4.2-*/",
-                _CERT_ANSWERS_FILE.parent,
-            )
+    label_note = (
+        "Fix 5 strict combination — exfiltration + data-access overlap within CERT "
+        "activity window (Colab v4 aligned, evaluate_cert_final.py methodology)"
+    )
+    is_strict = True  # Fix 5 is session-level strict labeling
 
     logger.info("Loading LSTM model and scorer …")
     model, scorer = _load_model_and_scorer()
@@ -1187,15 +1024,14 @@ def main() -> None:  # noqa: PLR0912, PLR0915
     n_users = len(user_events)
     logger.info("RSS after streaming: %.0f MB", _rss_mb())
 
-    # Bug 1 fix: re-fit C3P if Redis data was lost (e.g. container restart).
-    _fit_c3p_if_needed(c3p, user_events, insiders_meta)
-
-    all_sessions: list[ScoredSession] = []
+    # Pass 1: sessionize + Fix 5 label + collect C3P surprisals + LSTM features
+    pending_features: list[Optional[list[list[float]]]] = []
+    # (session_id, user_id, surprisals, label)
+    pending_meta: list[tuple[str, str, list[float], int]] = []
     user_ids = list(user_events.keys())
 
     for idx, uid in enumerate(user_ids):
-        events = user_events.pop(uid)  # release event list after use
-        user_label_default = 0 if is_strict else label_map.get(uid, 0)
+        events = user_events.pop(uid)
 
         try:
             sessions = _sessionize_user(events)
@@ -1203,42 +1039,66 @@ def main() -> None:  # noqa: PLR0912, PLR0915
             logger.warning("Sessionization failed for user %s: %s", uid, exc)
             continue
 
-        _debug_first = idx < 3  # verbose C3P debug for first 3 users
         for session in sessions:
-            label = _get_session_label(
-                session, user_label_default, is_strict, label_map, malicious_event_ids
-            )
-            try:
-                lstm_score = _score_lstm(session, model, scorer)
-                c3p_score = _score_c3p(session, c3p)
-            except Exception as exc:
-                logger.debug("Scoring failed for %s: %s", session.get("session_id"), exc)
-                lstm_score, c3p_score = 0.0, 0.0
-            if _debug_first:
-                n_trigrams = max(0, len(session.get("events", [])) - 2)
-                logger.debug(
-                    "User %s: c3p_score=%.4f lstm_score=%.4f trigrams=%d label=%d",
-                    uid, c3p_score, lstm_score, n_trigrams, label,
-                )
-            all_sessions.append(
-                ScoredSession(
-                    session_id=session.get("session_id", ""),
-                    user_id=uid,
-                    lstm_score=lstm_score,
-                    c3p_score=c3p_score,
-                    label=label,
-                )
-            )
+            label = _session_label_fix5(session, insider_windows)
+            surprisals = _extract_c3p_surprisals(session, c3p)
+            pending_features.append(_extract_features(session))
+            pending_meta.append((session.get("session_id", ""), uid, surprisals, label))
 
         if (idx + 1) % 100 == 0:
             logger.info(
-                "Processed %d/%d users — %d sessions — RSS: %.0f MB",
-                idx + 1, n_users, len(all_sessions), _rss_mb(),
+                "Sessionized %d/%d users — %d sessions — RSS: %.0f MB",
+                idx + 1, n_users, len(pending_meta), _rss_mb(),
             )
 
     logger.info(
-        "Scoring complete — %d sessions from %d users (RSS: %.0f MB)",
-        len(all_sessions), n_users, _rss_mb(),
+        "Sessionization complete — %d sessions from %d users (RSS: %.0f MB)",
+        len(pending_meta), n_users, _rss_mb(),
+    )
+
+    # Build fresh C3P percentile curve from normal sessions — matches evaluate_cert_final.py
+    raw_normal_c3p: list[float] = []
+    for _, _, surprisals, label in pending_meta:
+        if label == 0 and surprisals:
+            raw_normal_c3p.append(
+                _C3P_MEAN_W * (sum(surprisals) / len(surprisals))
+                + _C3P_MAX_W * max(surprisals)
+            )
+    c3p_curve = sorted(raw_normal_c3p)
+    logger.info("C3P normalization curve built: %d normal sessions", len(c3p_curve))
+
+    # Vectorized C3P score normalization (same searchsorted approach as evaluate_cert_final.py)
+    import numpy as _np
+    c3p_curve_arr = _np.asarray(c3p_curve, dtype=_np.float64)
+    c3p_scores: list[float] = []
+    for _, _, surprisals, _ in pending_meta:
+        if not surprisals:
+            c3p_scores.append(0.0)
+        else:
+            raw = _C3P_MEAN_W * (sum(surprisals) / len(surprisals)) + _C3P_MAX_W * max(surprisals)
+            score = float(_np.searchsorted(c3p_curve_arr, raw, side="right")) / len(c3p_curve_arr)
+            c3p_scores.append(min(1.0, score))
+    logger.info("C3P normalization complete — %d scores", len(c3p_scores))
+
+    # Pass 2: batch LSTM scoring
+    logger.info("Starting batch LSTM scoring (RSS: %.0f MB)", _rss_mb())
+    lstm_scores = _score_lstm_batch(pending_features, model, scorer)
+    del pending_features  # release feature tensors immediately
+
+    # Combine into ScoredSession list
+    all_sessions: list[ScoredSession] = [
+        ScoredSession(
+            session_id=sid,
+            user_id=uid,
+            lstm_score=ls,
+            c3p_score=cs,
+            label=lbl,
+        )
+        for (sid, uid, _surp, lbl), ls, cs in zip(pending_meta, lstm_scores, c3p_scores)
+    ]
+    logger.info(
+        "Scoring complete — %d sessions (RSS: %.0f MB)",
+        len(all_sessions), _rss_mb(),
     )
 
     if not all_sessions:
