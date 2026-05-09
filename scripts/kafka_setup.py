@@ -101,9 +101,13 @@ def create_topics() -> None:
 
     try:
         result = admin.create_topics(new_topics=new_topics, validate_only=False)
-        for topic, error in result.topic_errors:
-            if error is not None and not isinstance(error, TopicAlreadyExistsError):
-                logger.error("Failed to create topic %s: %s", topic, error)
+        # topic_errors is (topic, error_code[, error_message]).
+        # error_code is an integer: 0 = success, 36 = TopicAlreadyExists.
+        for error_info in result.topic_errors:
+            topic = error_info[0]
+            error_code = int(error_info[1]) if error_info[1] is not None else 0
+            if error_code not in (0, 36):
+                logger.error("Failed to create topic %s: error_code=%s", topic, error_code)
                 sys.exit(1)
             logger.info("Created topic: %s", topic)
     except KafkaError as exc:
