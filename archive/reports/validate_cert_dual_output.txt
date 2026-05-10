@@ -1,0 +1,14 @@
+2026-05-08 09:58:44,456 WARNING evaluate_cert_dual — data/cert_strict_labels.csv not found — falling back to broad per-user labels from insiders.csv
+2026-05-08 09:58:46,202 INFO evaluate_cert_dual — Broad labels: 70 insider users from insiders.csv
+2026-05-08 09:58:49,122 INFO evaluate_cert_dual — Loaded 7323 malicious event IDs from CERT r4.2 scenario CSVs
+2026-05-08 09:58:49,126 INFO evaluate_cert_dual — Inline strict labeling active: 7323 malicious event IDs loaded
+2026-05-08 09:58:49,126 INFO evaluate_cert_dual — Loading LSTM model and scorer …
+2026-05-08 09:59:10,112 INFO evaluate_cert_dual — Loading LSTM model from MLflow run ec4038764b034bbcb58ae4632ca0a227 …
+Downloading artifacts:   0%|          | 0/1 [00:00<?, ?it/s]Downloading artifacts: 100%|██████████| 1/1 [00:00<00:00, 2614.90it/s]Downloading artifacts: 100%|██████████| 1/1 [00:00<00:00, 478.15it/s] 
+2026-05-08 09:59:11,311 INFO src.models.anomaly_scorer — Percentile curve loaded from /tmp/tmp81950jd_/scorer/percentile_curve.npy (790 points)
+2026-05-08 09:59:11,313 INFO evaluate_cert_dual — Percentile curve loaded (790 points)
+2026-05-08 09:59:11,314 INFO evaluate_cert_dual — Loading CERT C3P miner …
+2026-05-08 09:59:11,528 INFO evaluate_cert_dual — Redis connected at redis:6379 for CERT C3P
+2026-05-08 09:59:13,800 INFO evaluate_cert_dual — C3P CERT percentile curve loaded (440716 points)
+2026-05-08 09:59:13,801 INFO evaluate_cert_dual — Streaming CERT events …
+2026-05-08 09:59:13,801 INFO src.ingestion.log_generator — CertAdapter initialised: cert_path=/app/data/raw/cert

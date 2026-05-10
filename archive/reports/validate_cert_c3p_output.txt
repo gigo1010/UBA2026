@@ -1,0 +1,113 @@
+=== validate_cert_c3p.py — Stage 3: C3P Domain Adaptation ===
+2026-04-17 23:32:08,983 INFO — RSS 0.17 GB — startup
+2026-04-17 23:32:08,993 INFO — Loaded malicious windows for 191 users
+2026-04-17 23:32:09,359 INFO — Loaded 7323 malicious event IDs from scenario CSVs
+2026-04-17 23:32:11,360 INFO — Discovered 1000 raw users from logon.csv
+Processing 191 insider + 300 normal users = 491 total.
+2026-04-17 23:32:11,361 INFO — Reading logon.csv …
+2026-04-17 23:32:14,191 INFO — RSS 0.23 GB — logon.csv: 500,000 rows scanned
+2026-04-17 23:32:16,378 INFO — RSS 0.27 GB — after logon.csv
+2026-04-17 23:32:16,378 INFO — Reading file.csv …
+2026-04-17 23:32:24,260 INFO — RSS 0.32 GB — after file.csv
+2026-04-17 23:32:24,260 INFO — Reading device.csv …
+2026-04-17 23:32:26,873 INFO — RSS 0.37 GB — after device.csv
+2026-04-17 23:32:26,873 INFO — Reading email.csv …
+2026-04-17 23:32:37,372 INFO — RSS 0.43 GB — email.csv: 500,000 rows scanned
+2026-04-17 23:32:47,794 INFO — RSS 0.49 GB — email.csv: 1,000,000 rows scanned
+2026-04-17 23:32:58,327 INFO — RSS 0.54 GB — email.csv: 1,500,000 rows scanned
+2026-04-17 23:33:08,640 INFO — RSS 0.60 GB — email.csv: 2,000,000 rows scanned
+2026-04-17 23:33:19,268 INFO — RSS 0.65 GB — email.csv: 2,500,000 rows scanned
+2026-04-17 23:33:21,930 INFO — RSS 0.66 GB — after email.csv
+2026-04-17 23:33:21,930 INFO — Reading http.csv (net_connect cap=500/user) …
+2026-04-17 23:33:35,100 INFO — RSS 0.70 GB — http.csv: 500,000 rows scanned
+2026-04-17 23:33:50,057 INFO — RSS 0.71 GB — http.csv: 1,000,000 rows scanned
+2026-04-17 23:34:02,414 INFO — RSS 0.71 GB — http.csv: 1,500,000 rows scanned
+2026-04-17 23:34:15,229 INFO — RSS 0.71 GB — http.csv: 2,000,000 rows scanned
+2026-04-17 23:34:30,141 INFO — RSS 0.72 GB — http.csv: 2,500,000 rows scanned
+2026-04-17 23:34:42,359 INFO — RSS 0.72 GB — http.csv: 3,000,000 rows scanned
+2026-04-17 23:34:55,257 INFO — RSS 0.72 GB — http.csv: 3,500,000 rows scanned
+2026-04-17 23:35:07,636 INFO — RSS 0.72 GB — http.csv: 4,000,000 rows scanned
+2026-04-17 23:35:20,086 INFO — RSS 0.72 GB — http.csv: 4,500,000 rows scanned
+2026-04-17 23:35:32,250 INFO — RSS 0.72 GB — http.csv: 5,000,000 rows scanned
+2026-04-17 23:35:44,327 INFO — RSS 0.72 GB — http.csv: 5,500,000 rows scanned
+2026-04-17 23:35:56,990 INFO — RSS 0.72 GB — http.csv: 6,000,000 rows scanned
+2026-04-17 23:36:09,290 INFO — RSS 0.72 GB — http.csv: 6,500,000 rows scanned
+2026-04-17 23:36:22,223 INFO — RSS 0.72 GB — http.csv: 7,000,000 rows scanned
+2026-04-17 23:36:34,243 INFO — RSS 0.72 GB — http.csv: 7,500,000 rows scanned
+2026-04-17 23:36:46,431 INFO — RSS 0.72 GB — http.csv: 8,000,000 rows scanned
+2026-04-17 23:36:58,836 INFO — RSS 0.72 GB — http.csv: 8,500,000 rows scanned
+2026-04-17 23:37:10,851 INFO — RSS 0.72 GB — http.csv: 9,000,000 rows scanned
+2026-04-17 23:37:22,876 INFO — RSS 0.72 GB — http.csv: 9,500,000 rows scanned
+2026-04-17 23:37:35,026 INFO — RSS 0.72 GB — http.csv: 10,000,000 rows scanned
+2026-04-17 23:37:48,277 INFO — RSS 0.72 GB — http.csv: 10,500,000 rows scanned
+2026-04-17 23:38:01,585 INFO — RSS 0.72 GB — http.csv: 11,000,000 rows scanned
+2026-04-17 23:38:13,944 INFO — RSS 0.72 GB — http.csv: 11,500,000 rows scanned
+2026-04-17 23:38:26,122 INFO — RSS 0.72 GB — http.csv: 12,000,000 rows scanned
+2026-04-17 23:38:38,075 INFO — RSS 0.72 GB — http.csv: 12,500,000 rows scanned
+2026-04-17 23:38:50,286 INFO — RSS 0.72 GB — http.csv: 13,000,000 rows scanned
+2026-04-17 23:39:02,874 INFO — RSS 0.72 GB — http.csv: 13,500,000 rows scanned
+2026-04-17 23:39:15,177 INFO — RSS 0.72 GB — http.csv: 14,000,000 rows scanned
+2026-04-17 23:39:27,897 INFO — RSS 0.72 GB — http.csv: 14,500,000 rows scanned
+2026-04-17 23:39:40,231 INFO — RSS 0.72 GB — http.csv: 15,000,000 rows scanned
+2026-04-17 23:39:53,155 INFO — RSS 0.72 GB — http.csv: 15,500,000 rows scanned
+2026-04-17 23:40:05,514 INFO — RSS 0.72 GB — http.csv: 16,000,000 rows scanned
+2026-04-17 23:40:17,762 INFO — RSS 0.72 GB — http.csv: 16,500,000 rows scanned
+2026-04-17 23:40:29,784 INFO — RSS 0.72 GB — http.csv: 17,000,000 rows scanned
+2026-04-17 23:40:41,927 INFO — RSS 0.72 GB — http.csv: 17,500,000 rows scanned
+2026-04-17 23:40:54,015 INFO — RSS 0.72 GB — http.csv: 18,000,000 rows scanned
+2026-04-17 23:41:06,800 INFO — RSS 0.72 GB — http.csv: 18,500,000 rows scanned
+2026-04-17 23:41:18,971 INFO — RSS 0.72 GB — http.csv: 19,000,000 rows scanned
+2026-04-17 23:41:31,169 INFO — RSS 0.72 GB — http.csv: 19,500,000 rows scanned
+2026-04-17 23:41:43,202 INFO — RSS 0.72 GB — http.csv: 20,000,000 rows scanned
+2026-04-17 23:41:55,373 INFO — RSS 0.72 GB — http.csv: 20,500,000 rows scanned
+2026-04-17 23:42:08,020 INFO — RSS 0.72 GB — http.csv: 21,000,000 rows scanned
+2026-04-17 23:42:20,515 INFO — RSS 0.72 GB — http.csv: 21,500,000 rows scanned
+2026-04-17 23:42:32,643 INFO — RSS 0.72 GB — http.csv: 22,000,000 rows scanned
+2026-04-17 23:42:44,650 INFO — RSS 0.72 GB — http.csv: 22,500,000 rows scanned
+2026-04-17 23:42:57,378 INFO — RSS 0.72 GB — http.csv: 23,000,000 rows scanned
+2026-04-17 23:43:09,622 INFO — RSS 0.72 GB — http.csv: 23,500,000 rows scanned
+2026-04-17 23:43:21,884 INFO — RSS 0.72 GB — http.csv: 24,000,000 rows scanned
+2026-04-17 23:43:33,979 INFO — RSS 0.72 GB — http.csv: 24,500,000 rows scanned
+2026-04-17 23:43:46,044 INFO — RSS 0.72 GB — http.csv: 25,000,000 rows scanned
+2026-04-17 23:44:01,573 INFO — RSS 0.72 GB — http.csv: 25,500,000 rows scanned
+2026-04-17 23:44:14,184 INFO — RSS 0.72 GB — http.csv: 26,000,000 rows scanned
+2026-04-17 23:44:26,304 INFO — RSS 0.72 GB — http.csv: 26,500,000 rows scanned
+2026-04-17 23:44:38,161 INFO — RSS 0.72 GB — http.csv: 27,000,000 rows scanned
+2026-04-17 23:44:50,149 INFO — RSS 0.72 GB — http.csv: 27,500,000 rows scanned
+2026-04-17 23:45:01,871 INFO — RSS 0.72 GB — http.csv: 28,000,000 rows scanned
+2026-04-17 23:45:11,964 INFO — RSS 0.72 GB — after http.csv
+2026-04-17 23:45:11,964 INFO — Yielding 370 users one at a time …
+2026-04-17 23:45:12,800 INFO — RSS 0.72 GB — 50/491 users processed
+2026-04-17 23:45:13,577 INFO — RSS 0.72 GB — 100/491 users processed
+2026-04-17 23:45:14,255 INFO — RSS 0.73 GB — 150/491 users processed
+2026-04-17 23:45:15,345 INFO — RSS 0.73 GB — 200/491 users processed
+2026-04-17 23:45:16,274 INFO — RSS 0.73 GB — 250/491 users processed
+2026-04-17 23:45:16,551 INFO — RSS 0.73 GB — 300/491 users processed
+2026-04-17 23:45:17,494 INFO — RSS 0.73 GB — 350/491 users processed
+Processed 370 users.
+Sessions: 530406 total | normal fit data: 450000 sessions | anomalous (strict): 1522
+2026-04-17 23:45:17,765 INFO — RSS 0.73 GB — after streaming
+Fitting C3P on normal CERT sessions …
+2026-04-17 23:45:18,223 INFO — C3P fit: 450000 sessions, 810447 trigram occurrences, 197 unique trigrams
+2026-04-17 23:45:20,019 INFO — C3P percentile curve: 143649 points | p50=2.8173 p95=8.6027 max=16.1887
+2026-04-17 23:45:20,026 INFO — RSS 0.73 GB — after C3P fit
+Scoring all sessions …
+2026-04-17 23:56:53,945 INFO — RSS 0.69 GB — after scoring
+============================================================
+CERT r4.2 — C3P DOMAIN ADAPTATION RESULTS (Stage 3)
+============================================================
+Sessions : 530406  (normal=528884  anomalous=1522)
+Threshold: 0.6500
+TP=873  TN=463412  FP=65472  FN=649
+Precision: 0.0132
+Recall   : 0.5736
+F1       : 0.0257  (target ≥ 0.70)
+FPR      : 0.1238  (target ≤ 0.05)
+ROC-AUC  : 0.7052
+Mean C3P score — normal   : 0.193763
+Mean C3P score — anomalous: 0.509626
+----------------------------------------
+SLO F1  ≥ 0.70 : FAIL (0.0257)
+SLO FPR ≤ 0.05 : FAIL (0.1238)
+============================================================
+Results saved to /app/data/c3p_cert_results.json

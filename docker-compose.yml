@@ -312,11 +312,13 @@ services:
       # MLflow
       MLFLOW_TRACKING_URI_INTERNAL: http://mlflow:5000
       MLFLOW_TRACKING_URI_EXTERNAL: http://localhost:5000
+      # Read MLFLOW_RUN_ID from .env via Docker Compose variable substitution
+      MLFLOW_RUN_ID: ${MLFLOW_RUN_ID:-}
       # Ollama / LLM
       OLLAMA_URL_INTERNAL: http://ollama:11434
       OLLAMA_URL_EXTERNAL: http://localhost:11434
       LLM_MODEL: mistral
-      LLM_TIMEOUT_SECONDS: "60"
+      LLM_TIMEOUT_SECONDS: "120"
       LLM_FALLBACK_EXPLANATION: "Anomalous behavioral pattern detected."
       # Model config
       LSTM_SEQUENCE_LENGTH: "50"
@@ -324,8 +326,14 @@ services:
       LSTM_HIDDEN_DIM: "64"
       LSTM_LATENT_DIM: "32"
       ANOMALY_THRESHOLD: "0.65"
+      ANOMALY_THRESHOLD_LSTM: ${ANOMALY_THRESHOLD_LSTM:-0.80}
+      ANOMALY_THRESHOLD_C3P: ${ANOMALY_THRESHOLD_C3P:-0.90}
+      SCORING_MODE: ${SCORING_MODE:-dual}
+      LSTM_INFERENCE_ENABLED: ${LSTM_INFERENCE_ENABLED:-true}
       ENSEMBLE_LSTM_WEIGHT: "0.6"
       ENSEMBLE_C3P_WEIGHT: "0.4"
+      C3P_MEAN_WEIGHT: "0.7"
+      C3P_MAX_WEIGHT: "0.3"
       # Session
       SESSION_IDLE_TIMEOUT_MINUTES: "30"
       # Spark (Task 7.1 — parallelism + micro-batch tuning)

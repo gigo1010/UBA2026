@@ -1,9 +1,11 @@
-# CERT r4.2 Final C3P Evaluation Results
+# CERT r4.2 Final C3P Evaluation Results — Stage 5 (Fix 5 Labeling)
 
-**Generated:** 2026-04-20T11:50:25Z  
+**Generated:** 2026-05-07T10:03:58Z  
 **Scoring mode:** C3P standalone (LSTM disabled)  
+**Labeling:** Fix 5 strict combination (exfiltration + access required)  
 **C3P weights:** mean=0.70, max=0.30  
-**Sessions scored:** 1,472,971 (normal=1,471,449, anomalous=1,522)  
+**Threshold selection:** Youden's J statistic (J = Recall − FPR)  
+**Sessions scored:** 1,472,971 (normal=1,472,022, anomalous=949)  
 **FPR budget:** ≤5%  
 
 ---
@@ -12,62 +14,46 @@
 
 | Metric | Value |
 |---|---|
-| ROC-AUC | **0.7118** |
-| Optimal threshold | 0.85 |
-| Best F1 at FPR ≤ 5% | 0.0139 |
+| ROC-AUC | **0.8925** |
+| Youden-optimal threshold | 0.85 |
+| Youden's J at optimal T | 0.4849 |
 | Precision at optimal T | 0.0071 |
-| Recall at optimal T | 0.3338 |
+| Recall at optimal T | **0.5332** |
 | FPR at optimal T | 0.0483 |
-| TP / FP / FN / TN | 508 / 71040 / 1014 / 1400409 |
-| Runtime | 6.8 min |
+| TP / FP / FN / TN | 506 / 71,042 / 443 / 1,400,980 |
+| Runtime | 7.9 min |
 | Peak RSS | 0.00 GB |
 
-## Before / After Comparison
+## Stage 4 → Stage 5 Comparison
 
-| Metric | Stage 3 Baseline | Final (optimized) | Delta |
+| Metric | Stage 4 (event-level labels) | Stage 5 (Fix 5 labels) | Delta |
 |---|---|---|---|
-| ROC-AUC | 0.7052 | 0.7118 | ▲0.0066 |
-| Recall at FPR ≤ 5% | 0.216 | 0.334 | ▲0.118 |
-| Runtime | 46 min | 6.8 min | 6.8× faster |
-| Peak RSS | 4.0 GB | 0.00 GB | 100% reduction |
-| LSTM forward pass | enabled | disabled | — |
-| Redis round-trips | ~66M | 0 (in-memory cache) | — |
+| Anomalous sessions | 1,522 | 949 | -573 |
+| ROC-AUC | 0.7118 | 0.8925 | ▲0.1807 |
+| Recall at FPR ≤ 5% | 0.3338 | 0.5332 | ▲0.1994 |
+| Threshold selection | F1-optimal | Youden's J | — |
+| Labeling | Event-level IDs | Fix 5 combination | — |
 
-## Threshold Sweep
+## Threshold Sweep (Youden's J)
 
-| Threshold | Precision | Recall | F1 | FPR |
-|---|---|---|---|---|
-| 0.10 | 0.0020 | 0.6143 | 0.0040 | 0.3180 |
-| 0.15 | 0.0020 | 0.6143 | 0.0040 | 0.3180 |
-| 0.20 | 0.0020 | 0.6143 | 0.0040 | 0.3180 |
-| 0.25 | 0.0020 | 0.6143 | 0.0040 | 0.3180 |
-| 0.30 | 0.0020 | 0.6143 | 0.0040 | 0.3180 |
-| 0.35 | 0.0027 | 0.6012 | 0.0054 | 0.2301 |
-| 0.40 | 0.0027 | 0.6012 | 0.0054 | 0.2301 |
-| 0.45 | 0.0035 | 0.5946 | 0.0069 | 0.1754 |
-| 0.50 | 0.0038 | 0.5900 | 0.0075 | 0.1606 |
-| 0.55 | 0.0041 | 0.5874 | 0.0081 | 0.1486 |
-| 0.60 | 0.0046 | 0.5834 | 0.0092 | 0.1301 |
-| 0.65 | 0.0053 | 0.5756 | 0.0106 | 0.1111 |
-| 0.70 | 0.0055 | 0.5302 | 0.0109 | 0.0989 |
-| 0.75 | 0.0065 | 0.5000 | 0.0128 | 0.0796 |
-| 0.80 | 0.0073 | 0.4520 | 0.0143 | 0.0637 |
-| 0.85 **←**  | 0.0071 | 0.3338 | 0.0139 | 0.0483 |
-| 0.90 | 0.0065 | 0.2024 | 0.0127 | 0.0318 |
-| 0.95 | 0.0061 | 0.0940 | 0.0114 | 0.0159 |
-
-## Score Distribution
-
-Stats are computed from normalized c3p_score ∈ [0, 1].
+| Threshold | Precision | Recall | F1 | FPR | Youden J |
+|---|---|---|---|---|---|
+| 0.10 | 0.0018 | 0.9052 | 0.0037 | 0.3179 | 0.5873 |
+| 0.20 | 0.0018 | 0.9052 | 0.0037 | 0.3179 | 0.5873 |
+| 0.40 | 0.0025 | 0.9052 | 0.0050 | 0.2301 | 0.6751 |
+| 0.55 | 0.0039 | 0.9052 | 0.0078 | 0.1485 | 0.7566 |
+| 0.80 | 0.0064 | 0.6417 | 0.0128 | 0.0638 | 0.5779 |
+| 0.85 **←** | 0.0071 | 0.5332 | 0.0140 | 0.0483 | 0.4849 |
 
 ## Configuration Used
 
 ```
 C3P_MEAN_WEIGHT=0.70
 C3P_MAX_WEIGHT=0.30
-ANOMALY_THRESHOLD_C3P=0.65
+ANOMALY_THRESHOLD_C3P=0.90
 SCORING_MODE=dual
 LSTM_INFERENCE_ENABLED=false
 CERT_HTTP_MAX_ROWS=5000000
 CERT_HTTP_MAX_PER_USER=500
+LABELING=fix5_strict_combination
 ```

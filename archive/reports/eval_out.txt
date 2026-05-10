@@ -1,0 +1,16 @@
+2026-04-19 00:08:18,574 WARNING evaluate_cert_dual — data/cert_strict_labels.csv not found — falling back to broad per-user labels from insiders.csv
+2026-04-19 00:08:18,723 INFO evaluate_cert_dual — Broad labels: 70 insider users from insiders.csv
+2026-04-19 00:08:19,063 INFO evaluate_cert_dual — Loaded 7323 malicious event IDs from CERT r4.2 scenario CSVs
+2026-04-19 00:08:19,063 INFO evaluate_cert_dual — Inline strict labeling active: 7323 malicious event IDs loaded
+2026-04-19 00:08:19,064 INFO evaluate_cert_dual — Loading LSTM model and scorer …
+2026-04-19 00:08:23,704 INFO evaluate_cert_dual — Loading LSTM model from MLflow run fb9dd04129ad43c1af76899338f3d9ff …
+Downloading artifacts:   0%|          | 0/1 [00:00<?, ?it/s]Downloading artifacts: 100%|██████████| 1/1 [00:00<00:00, 17772.47it/s]Downloading artifacts: 100%|██████████| 1/1 [00:00<00:00, 3350.08it/s] 
+2026-04-19 00:08:23,828 INFO src.models.anomaly_scorer — Percentile curve loaded from /tmp/tmpr7l5l7_z/scorer/percentile_curve.npy (968 points)
+2026-04-19 00:08:23,829 INFO evaluate_cert_dual — Percentile curve loaded (968 points)
+2026-04-19 00:08:23,829 INFO evaluate_cert_dual — Loading CERT C3P miner …
+2026-04-19 00:08:23,881 INFO evaluate_cert_dual — Redis connected at redis:6379 for CERT C3P
+2026-04-19 00:08:23,881 WARNING evaluate_cert_dual — c3p_cert:percentiles not found in Redis — C3P normalisation fallback active
+2026-04-19 00:08:23,881 INFO evaluate_cert_dual — Streaming CERT events …
+2026-04-19 00:08:23,882 INFO src.ingestion.log_generator — CertAdapter initialised: cert_path=/app/data/raw/cert
+2026-04-19 00:08:31,265 INFO evaluate_cert_dual — Streamed 500000 events so far — RSS: 0 MB
+2026-04-19 00:08:44,308 INFO evaluate_cert_dual — Streamed 1000000 events so far — RSS: 0 MB
