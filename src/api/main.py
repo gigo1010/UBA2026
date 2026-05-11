@@ -189,6 +189,8 @@ def _load_models() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # type: ignore[type-arg]
+    from src.api.user_store import init_db
+    init_db()
     _load_models()
     yield
 
@@ -333,6 +335,7 @@ def predict(request: PredictRequest) -> PredictResponse:
         "ensemble_score": ensemble_score,
         "threshold": threshold,
         "is_anomaly": is_anomaly,
+        "trigger_source": ensemble_result.get("trigger_source"),
         "top_events": top_events,
         "explanation": explanation,
         "shap_attribution": shap_attribution,
