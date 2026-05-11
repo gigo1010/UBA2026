@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>UBA Security Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    body { background:#0d1117; color:#c9d1d9; }
+    .navbar { background:#161b22 !important; border-bottom:1px solid #30363d; }
+    .nav-pills .nav-link.active { background:#1f6feb; }
+    .nav-pills .nav-link { color:#8b949e; }
+    .card { background:#161b22; border:1px solid #30363d; }
+    .card-header { background:#21262d; border-bottom:1px solid #30363d; }
+    .table { color:#c9d1d9; }
+    .table > :not(caption) > * > * { background:#0d1117; border-color:#21262d; }
+    .table-hover > tbody > tr:hover > * { background:#161b22; }
+    .badge-alert  { background:#3d1a1a; color:#f85149; border:1px solid #f8514966; }
+    .badge-normal { background:#0d2a17; color:#3fb950; border:1px solid #3fb95066; }
+    .score-high { color:#f85149; font-weight:700; }
+    .score-med  { color:#d29922; font-weight:700; }
+    .score-low  { color:#3fb950; font-weight:700; }
+    .font-mono  { font-family:monospace; font-size:.82rem; }
+    .slo-pass { color:#3fb950; }
+    .slo-fail { color:#f85149; }
+    #login-page { min-height:100vh; display:flex; align-items:center; justify-content:center; }
+    .modal-content { background:#161b22; border:1px solid #30363d; }
+    .modal-header { border-bottom:1px solid #30363d; }
+    .modal-footer { border-top:1px solid #30363d; }
+    .form-control, .form-select { background:#0d1117; border-color:#30363d; color:#c9d1d9; }
+    .form-control:focus, .form-select:focus { background:#0d1117; border-color:#388bfd; color:#c9d1d9; box-shadow:0 0 0 .2rem rgba(56,139,253,.25); }
+    .btn-primary { background:#1f6feb; border-color:#1f6feb; }
+    .btn-outline-secondary { border-color:#30363d; color:#8b949e; }
+    .btn-outline-secondary:hover { background:#30363d; color:#c9d1d9; }
+    #alert-detail pre { background:#0d1117; color:#79c0ff; border:1px solid #30363d; padding:.75rem; border-radius:6px; font-size:.8rem; }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════ LOGIN PAGE ══════════════ -->
+<div id="login-page" class="d-none">
+  <div class="card p-4" style="width:360px">
+    <h5 class="card-title mb-1 text-center">&#x26A0; UBA Security Dashboard</h5>
+    <p class="text-center text-secondary small mb-4">Hybrid Insider Threat Detection</p>
+    <div id="login-error" class="alert alert-danger d-none small py-2"></div>
+    <form id="login-form">
+      <div class="mb-3">
+        <label class="form-label small">Username</label>
+        <input type="text" id="username" class="form-control" placeholder="username" autocomplete="username"/>
+      </div>
+      <div class="mb-3">
+        <label class="form-label small">Password</label>
+        <input type="password" id="password" class="form-control" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" autocomplete="current-password"/>
+      </div>
+      <button type="submit" class="btn btn-primary w-100">Sign In</button>
+    </form>
+    <p class="text-center text-secondary mt-3" style="font-size:.7rem">
+      Demo: ciso_demo / manager_demo / analyst2_demo / analyst1_demo
+    </p>
+  </div>
+</div>
+
+<!-- ══════════════ MAIN APP ══════════════ -->
+<div id="app-page" class="d-none">
+
+  <!-- Navbar -->
+  <nav class="navbar navbar-expand-lg navbar-dark mb-3">
+    <div class="container-fluid">
+      <span class="navbar-brand fw-bold">&#x26A0; UBA Dashboard</span>
+      <div class="ms-auto d-flex align-items-center gap-3">
+        <span id="user-badge" class="badge bg-secondary small"></span>
+        <button class="btn btn-sm btn-outline-secondary" onclick="doLogout()">Logout</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="container-fluid">
+    <!-- Tab navigation -->
+    <ul class="nav nav-pills mb-3" id="main-tabs">
+      <li class="nav-item" id="tab-summary-li">
+        <a class="nav-link" href="#" onclick="showTab('summary')">Executive Summary</a>
+      </li>
+      <li class="nav-item" id="tab-alerts-li">
+        <a class="nav-link" href="#" onclick="showTab('alerts')">Alerts</a>
+      </li>
+      <li class="nav-item" id="tab-queue-li">
+        <a class="nav-link" href="#" onclick="showTab('queue')">My Queue</a>
+      </li>
+      <li class="nav-item" id="tab-scores-li">
+        <a class="nav-link" href="#" onclick="showTab('scores')">Score Distribution</a>
+      </li>
+      <li class="nav-item" id="tab-users-li">
+        <a class="nav-link" href="#" onclick="showTab('users')">Users</a>
+      </li>
+    </ul>
+
+    <!-- ACCESS DENIED banner -->
+    <div id="access-denied" class="alert alert-warning d-none">Access denied &mdash; insufficient permissions.</div>
+
+    <!-- ── EXECUTIVE SUMMARY ── -->
+    <div id="tab-summary" class="tab-pane d-none">
+      <div class="row g-3 mb-4">
+        <div class="col-md-3">
+          <div class="card text-center p-3">
+            <div class="text-secondary small">Alerts Today</div>
+            <div class="fs-2 fw-bold text-danger" id="sum-today">&mdash;</div>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card text-center p-3">
+            <div class="text-secondary small">Alerts This Week</div>
+            <div class="fs-2 fw-bold text-warning" id="sum-week">&mdash;</div>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card text-center p-3">
+            <div class="text-secondary small">Anomaly Rate</div>
+            <div class="fs-2 fw-bold text-info" id="sum-rate">&mdash;</div>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card text-center p-3">
+            <div class="text-secondary small">SLO Status</div>
+            <div class="fs-6 fw-bold mt-1">
+              <span id="slo-auc" class="d-block"></span>
+              <span id="slo-fpr" class="d-block"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card p-3">
+        <canvas id="timeline-chart" height="80"></canvas>
+      </div>
+    </div>
+
+    <!-- ── ALERTS (MANAGER / ANALYST_T2) ── -->
+    <div id="tab-alerts" class="tab-pane d-none">
+      <div class="d-flex gap-2 mb-3 flex-wrap align-items-center">
+        <button class="btn btn-sm btn-primary" onclick="loadAlerts(null)">All</button>
+        <button class="btn btn-sm btn-outline-secondary" onclick="loadAlerts(true)">Anomalies</button>
+        <button class="btn btn-sm btn-outline-secondary" onclick="loadAlerts(false)">Normal</button>
+        <span class="ms-auto text-secondary small" id="alerts-count"></span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover table-sm">
+          <thead id="alerts-thead"></thead>
+          <tbody id="alerts-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ── MY QUEUE (ANALYST_T1) ── -->
+    <div id="tab-queue" class="tab-pane d-none">
+      <div class="table-responsive">
+        <table class="table table-hover table-sm">
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Alert ID</th>
+              <th>Status</th>
+              <th>Top Events</th>
+              <th>Explanation</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="queue-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ── SCORE DISTRIBUTION ── -->
+    <div id="tab-scores" class="tab-pane d-none">
+      <div class="card p-3">
+        <h6 class="mb-3 text-secondary">Ensemble Score Distribution</h6>
+        <canvas id="scores-chart" height="100"></canvas>
+      </div>
+    </div>
+
+    <!-- ── USERS (MANAGER) ── -->
+    <div id="tab-users" class="tab-pane d-none">
+      <div class="d-flex justify-content-end mb-3">
+        <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addUserModal">+ Add User</button>
+      </div>
+      <table class="table table-hover table-sm">
+        <thead><tr><th>#</th><th>Username</th><th>Role</th><th>Active</th><th></th></tr></thead>
+        <tbody id="users-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ── ALERT DETAIL MODAL ── -->
+<div class="modal fade" id="alertModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title">Alert Detail</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="alert-detail"></div>
+      <div class="modal-footer">
+        <button id="ack-btn" class="btn btn-sm btn-warning d-none" onclick="acknowledgeAlert()">Acknowledge</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── ADD USER MODAL ── -->
+<div class="modal fade" id="addUserModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title">Add User</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-2">
+          <label class="form-label small">Username</label>
+          <input type="text" id="new-username" class="form-control form-control-sm"/>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small">Password</label>
+          <input type="password" id="new-password" class="form-control form-control-sm"/>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small">Role</label>
+          <select id="new-role" class="form-select form-select-sm">
+            <option value="ANALYST_T1">ANALYST_T1</option>
+            <option value="ANALYST_T2">ANALYST_T2</option>
+            <option value="MANAGER">MANAGER</option>
+            <option value="CISO">CISO</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-sm btn-primary" onclick="addUser()">Create</button>
+        <button class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+let _token = null;
+let _role  = null;
+let _currentAlertId = null;
+let _timelineChart  = null;
+let _scoresChart    = null;
+
+// ─── Bootstrap ───────────────────────────────────────────────────────────────
+window.addEventListener("DOMContentLoaded", () => {
+  const stored = localStorage.getItem("uba_token");
+  if (stored) {
+    _token = stored;
+    try {
+      const p = JSON.parse(atob(_token.split(".")[1]));
+      if (p.exp * 1000 < Date.now()) { clearToken(); return; }
+      _role = p.role;
+      showApp();
+    } catch { clearToken(); }
+  } else {
+    showLogin();
+  }
+});
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+document.getElementById("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById("login-error");
+  errEl.classList.add("d-none");
+  const form = new URLSearchParams();
+  form.append("username", document.getElementById("username").value);
+  form.append("password", document.getElementById("password").value);
+  try {
+    const r = await fetch("/auth/login", { method:"POST", body:form });
+    if (!r.ok) { errEl.textContent = "Invalid credentials"; errEl.classList.remove("d-none"); return; }
+    const data = await r.json();
+    _token = data.access_token;
+    const p = JSON.parse(atob(_token.split(".")[1]));
+    _role  = p.role;
+    localStorage.setItem("uba_token", _token);
+    showApp();
+  } catch (err) {
+    errEl.textContent = "Login failed: " + err.message;
+    errEl.classList.remove("d-none");
+  }
+});
+
+async function doLogout() {
+  if (_token) {
+    await apiFetch("/auth/logout", { method:"POST" }).catch(() => {});
+  }
+  clearToken();
+}
+
+function clearToken() {
+  localStorage.removeItem("uba_token");
+  _token = null; _role = null;
+  showLogin();
+}
+
+// ─── Navigation ──────────────────────────────────────────────────────────────
+function showLogin() {
+  document.getElementById("login-page").classList.remove("d-none");
+  document.getElementById("app-page").classList.add("d-none");
+}
+
+function showApp() {
+  document.getElementById("login-page").classList.add("d-none");
+  document.getElementById("app-page").classList.remove("d-none");
+  document.getElementById("user-badge").textContent = `${_role}`;
+
+  const show = (id) => document.getElementById(id).classList.remove("d-none");
+  const hide = (id) => document.getElementById(id).classList.add("d-none");
+
+  // Show/hide tabs based on role
+  hide("tab-summary-li"); hide("tab-alerts-li");
+  hide("tab-queue-li");   hide("tab-scores-li"); hide("tab-users-li");
+
+  if (_role === "CISO") {
+    show("tab-summary-li"); showTab("summary");
+  } else if (_role === "MANAGER") {
+    show("tab-alerts-li"); show("tab-scores-li");
+    show("tab-users-li");  show("tab-summary-li");
+    showTab("alerts");
+  } else if (_role === "ANALYST_T2") {
+    show("tab-alerts-li"); show("tab-scores-li");
+    showTab("alerts");
+  } else if (_role === "ANALYST_T1") {
+    show("tab-queue-li");
+    showTab("queue");
+  }
+}
+
+function showTab(name) {
+  document.querySelectorAll(".tab-pane").forEach(el => el.classList.add("d-none"));
+  document.querySelectorAll(".nav-link").forEach(el => el.classList.remove("active"));
+  const pane = document.getElementById("tab-" + name);
+  const link = document.querySelector(`[onclick="showTab('${name}')"]`);
+  if (pane) pane.classList.remove("d-none");
+  if (link) link.classList.add("active");
+
+  if (name === "summary") loadSummary();
+  else if (name === "alerts") loadAlerts(null);
+  else if (name === "queue") loadQueue();
+  else if (name === "scores") loadScores();
+  else if (name === "users") loadUsers();
+}
+
+// ─── API helper ──────────────────────────────────────────────────────────────
+async function apiFetch(url, opts = {}) {
+  const r = await fetch(url, {
+    ...opts,
+    headers: { "Authorization": "Bearer " + _token, "Content-Type": "application/json", ...(opts.headers || {}) }
+  });
+  if (r.status === 401) { clearToken(); throw new Error("Unauthorized"); }
+  if (r.status === 403) { document.getElementById("access-denied").classList.remove("d-none"); throw new Error("Forbidden"); }
+  document.getElementById("access-denied").classList.add("d-none");
+  return r;
+}
+
+// ─── Executive Summary ───────────────────────────────────────────────────────
+async function loadSummary() {
+  try {
+    const r = await apiFetch("/dashboard/summary");
+    const d = await r.json();
+    document.getElementById("sum-today").textContent = d.total_alerts_today;
+    document.getElementById("sum-week").textContent  = d.total_alerts_week;
+    document.getElementById("sum-rate").textContent  = (d.anomaly_rate * 100).toFixed(2) + "%";
+    document.getElementById("slo-auc").innerHTML =
+      `AUC=${d.slo_auc} <span class="${d.slo_auc_pass ? 'slo-pass' : 'slo-fail'}">[${d.slo_auc_pass ? 'PASS' : 'FAIL'}]</span>`;
+    document.getElementById("slo-fpr").innerHTML =
+      `FPR=${(d.slo_fpr * 100).toFixed(2)}% <span class="${d.slo_fpr_pass ? 'slo-pass' : 'slo-fail'}">[${d.slo_fpr_pass ? 'PASS' : 'FAIL'}]</span>`;
+
+    const tlR = await apiFetch("/dashboard/timeline?hours=24");
+    const tl  = await tlR.json();
+    const labels = tl.timeline.map(x => x.time.slice(11,16));
+    const counts = tl.timeline.map(x => x.count);
+    if (_timelineChart) _timelineChart.destroy();
+    _timelineChart = new Chart(document.getElementById("timeline-chart"), {
+      type: "bar",
+      data: { labels, datasets: [{ label:"Anomalies/hr", data:counts, backgroundColor:"rgba(248,81,73,.6)", borderColor:"#f85149", borderWidth:1 }] },
+      options: { plugins:{ legend:{ labels:{ color:"#c9d1d9" } } }, scales:{ x:{ ticks:{ color:"#8b949e" } }, y:{ ticks:{ color:"#8b949e" }, beginAtZero:true } } }
+    });
+  } catch (e) { console.warn("Summary load failed", e); }
+}
+
+// ─── Alerts ──────────────────────────────────────────────────────────────────
+async function loadAlerts(anomalyFilter) {
+  let url = "/alerts?size=100";
+  if (anomalyFilter !== null && anomalyFilter !== undefined) url += `&is_anomaly=${anomalyFilter}`;
+  try {
+    const r = await apiFetch(url);
+    const d = await r.json();
+    document.getElementById("alerts-count").textContent = `${d.total} record(s)`;
+    renderAlertsTable(d.alerts);
+  } catch (e) { console.warn("Alerts load failed", e); }
+}
+
+function renderAlertsTable(alerts) {
+  const showScores = _role !== "ANALYST_T1";
+  const showUser   = _role === "MANAGER" || _role === "ANALYST_T2";
+  const headers    = ["Timestamp", showUser ? "User" : null, "Status", showScores ? "Ensemble" : null,
+                      showScores ? "C3P" : null, "Top Events", "Explanation", ""].filter(Boolean);
+
+  document.getElementById("alerts-thead").innerHTML =
+    "<tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr>";
+
+  document.getElementById("alerts-tbody").innerHTML = alerts.map(a => {
+    const badge = a.is_anomaly
+      ? `<span class="badge badge-alert">ALERT</span>`
+      : `<span class="badge badge-normal">NORMAL</span>`;
+    const evts = Array.isArray(a.top_events) ? a.top_events.join(" \u2192 ") : "\u2014";
+    const scoreClass = s => s >= 0.65 ? "score-high" : s >= 0.4 ? "score-med" : "score-low";
+    const cells = [
+      `<td class="font-mono">${fmtTime(a.timestamp)}</td>`,
+      showUser  ? `<td>${esc(a.user_id || "\u2014")}</td>` : "",
+      `<td>${badge}</td>`,
+      showScores ? `<td class="${scoreClass(a.ensemble_score)}">${fmt(a.ensemble_score)}</td>` : "",
+      showScores ? `<td class="${scoreClass(a.c3p_score)}">${fmt(a.c3p_score)}</td>` : "",
+      `<td class="font-mono text-info small">${esc(evts)}</td>`,
+      `<td class="small text-secondary" style="max-width:280px">${esc(a.explanation || "")}</td>`,
+      `<td><button class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="openDetail('${a.alert_id}')">Detail</button></td>`,
+    ].filter(Boolean);
+    return "<tr>" + cells.join("") + "</tr>";
+  }).join("");
+}
+
+async function openDetail(alertId) {
+  _currentAlertId = alertId;
+  try {
+    const r = await apiFetch(`/alerts/${alertId}`);
+    const a = await r.json();
+    document.getElementById("alert-detail").innerHTML =
+      `<pre>${esc(JSON.stringify(a, null, 2))}</pre>`;
+    const canAck = _role === "ANALYST_T2" || _role === "MANAGER";
+    document.getElementById("ack-btn").classList.toggle("d-none", !canAck);
+    new bootstrap.Modal(document.getElementById("alertModal")).show();
+  } catch (e) { console.warn("Detail load failed", e); }
+}
+
+async function acknowledgeAlert() {
+  if (!_currentAlertId) return;
+  try {
+    await apiFetch(`/alerts/${_currentAlertId}/acknowledge`, { method:"PATCH" });
+    bootstrap.Modal.getInstance(document.getElementById("alertModal")).hide();
+    loadAlerts(null);
+  } catch (e) { console.warn("Acknowledge failed", e); }
+}
+
+// ─── Queue (T1) ──────────────────────────────────────────────────────────────
+async function loadQueue() {
+  try {
+    const r = await apiFetch("/alerts?is_anomaly=true&size=100");
+    const d = await r.json();
+    document.getElementById("queue-tbody").innerHTML = d.alerts.map(a => `
+      <tr>
+        <td class="font-mono small">${fmtTime(a.timestamp)}</td>
+        <td class="font-mono small text-secondary">${(a.alert_id || "").slice(0, 8)}&hellip;</td>
+        <td><span class="badge badge-alert">ALERT</span></td>
+        <td class="font-mono text-info small">${esc((a.top_events || []).join(" \u2192 "))}</td>
+        <td class="small text-secondary" style="max-width:260px">${esc(a.explanation || "")}</td>
+        <td><button class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="openDetail('${a.alert_id}')">View</button></td>
+      </tr>`).join("");
+  } catch (e) { console.warn("Queue load failed", e); }
+}
+
+// ─── Score Distribution ───────────────────────────────────────────────────────
+async function loadScores() {
+  try {
+    const r = await apiFetch("/dashboard/scores");
+    const d = await r.json();
+    if (_scoresChart) _scoresChart.destroy();
+    _scoresChart = new Chart(document.getElementById("scores-chart"), {
+      type: "bar",
+      data: {
+        labels: d.bins.map(b => b.toFixed(1)),
+        datasets: [
+          { label:"Normal",    data:d.normal,  backgroundColor:"rgba(63,185,80,.5)",  borderColor:"#3fb950", borderWidth:1 },
+          { label:"Anomalous", data:d.anomaly, backgroundColor:"rgba(248,81,73,.5)",  borderColor:"#f85149", borderWidth:1 },
+        ]
+      },
+      options: {
+        plugins:{ legend:{ labels:{ color:"#c9d1d9" } } },
+        scales:{ x:{ ticks:{ color:"#8b949e" } }, y:{ ticks:{ color:"#8b949e" }, beginAtZero:true } }
+      }
+    });
+  } catch (e) { console.warn("Scores load failed", e); }
+}
+
+// ─── Users ────────────────────────────────────────────────────────────────────
+async function loadUsers() {
+  try {
+    const r = await apiFetch("/admin/users");
+    const users = await r.json();
+    document.getElementById("users-tbody").innerHTML = users.map(u => `
+      <tr>
+        <td>${u.id}</td>
+        <td>${esc(u.username)}</td>
+        <td><span class="badge bg-secondary">${u.role}</span></td>
+        <td>${u.active ? '<span class="text-success">Active</span>' : '<span class="text-danger">Inactive</span>'}</td>
+        <td>${u.active ? `<button class="btn btn-outline-danger btn-sm py-0 px-2" onclick="removeUser(${u.id})">Deactivate</button>` : ""}</td>
+      </tr>`).join("");
+  } catch (e) { console.warn("Users load failed", e); }
+}
+
+async function addUser() {
+  const body = {
+    username: document.getElementById("new-username").value,
+    password: document.getElementById("new-password").value,
+    role:     document.getElementById("new-role").value,
+  };
+  try {
+    await apiFetch("/admin/users", { method:"POST", body:JSON.stringify(body) });
+    bootstrap.Modal.getInstance(document.getElementById("addUserModal")).hide();
+    loadUsers();
+  } catch (e) { console.warn("Add user failed", e); }
+}
+
+async function removeUser(userId) {
+  if (!confirm("Deactivate this user?")) return;
+  try {
+    await apiFetch(`/admin/users/${userId}`, { method:"DELETE" });
+    loadUsers();
+  } catch (e) { console.warn("Remove user failed", e); }
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+function esc(s) {
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+function fmt(v) { return typeof v === "number" ? v.toFixed(3) : "\u2014"; }
+function fmtTime(iso) { try { return new Date(iso).toLocaleString(); } catch { return iso || "\u2014"; } }
+</script>
+</body>
+</html>

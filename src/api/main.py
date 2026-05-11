@@ -89,6 +89,7 @@ class PredictResponse(BaseModel):
     ensemble_score: float
     threshold: float
     is_anomaly: bool
+    trigger_source: Optional[str]
     top_events: list[str]
     explanation: str
     shap_attribution: dict[str, float]
@@ -204,6 +205,18 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+from fastapi.staticfiles import StaticFiles
+from src.api.routers import auth as auth_router
+from src.api.routers import alerts as alerts_router
+from src.api.routers import dashboard as dashboard_router
+from src.api.routers import admin as admin_router
+
+app.mount("/static", StaticFiles(directory="src/static"), name="static")
+app.include_router(auth_router.router)
+app.include_router(alerts_router.router)
+app.include_router(dashboard_router.router)
+app.include_router(admin_router.router)
 
 
 # ── Internal helpers ───────────────────────────────────────────────────────────
