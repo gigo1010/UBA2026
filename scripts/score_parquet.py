@@ -4,6 +4,9 @@ Polls DATA_SESSIONS_PATH for new session Parquet files written by spark_pipeline
 extracts feature vectors inline using FeatureEngineer, and POSTs each session
 to POST /predict. Alerts are written to Elasticsearch and appear in the dashboard.
 
+Already-processed files are recorded in SCORE_STATE_PATH so the script never
+re-scores sessions across restarts.
+
 Run inside the app container after spark_pipeline is producing sessions:
     docker-compose exec app python scripts/score_parquet.py
 
@@ -13,6 +16,7 @@ Environment variables:
     SCORE_REQUEST_TIMEOUT_S Per-request HTTP timeout        (default: 30)
     SCORE_BATCH_DELAY_S     Delay between consecutive POSTs (default: 0.1)
     DATA_SESSIONS_PATH      Root directory of sessions Parquet
+    SCORE_STATE_PATH        Path to processed-files state   (default: /app/data/.score_parquet_state.json)
 """
 
 from __future__ import annotations
@@ -43,9 +47,37 @@ logger = logging.getLogger("score_parquet")
 # ── Config from environment ───────────────────────────────────────────────────
 _API_URL: str = os.getenv("SCORE_API_URL", "http://localhost:8000")
 _POLL_INTERVAL: float = float(os.getenv("SCORE_POLL_INTERVAL_S", "10"))
-_REQUEST_TIMEOUT: float = float(os.getenv("SCORE_REQUEST_TIMEOUT_S", "30"))
+_REQUEST_TIMEOUT: float = float(os.getenv("SCORE_REQUEST_TIMEOUT_S", "180"))
 _BATCH_DELAY: float = float(os.getenv("SCORE_BATCH_DELAY_S", "0.1"))
 _SESSIONS_PATH: str = os.getenv("DATA_SESSIONS_PATH", "/app/data/sessions")
+_STATE_PATH: str = os.getenv("SCORE_STATE_PATH", "/app/data/.score_parquet_state.json")
+
+
+def _load_state() -> tuple[set[Path], set[str]]:
+    """Load persisted seen_files and processed_ids from disk."""
+    state_file = Path(_STATE_PATH)
+    if not state_file.exists():
+        return set(), set()
+    try:
+        data = json.loads(state_file.read_text())
+        seen = {Path(p) for p in data.get("seen_files", [])}
+        ids = set(data.get("processed_ids", []))
+        logger.info("Loaded state: %d seen files, %d processed session IDs", len(seen), len(ids))
+        return seen, ids
+    except Exception as exc:
+        logger.warning("Could not load state file — starting fresh: %s", exc)
+        return set(), set()
+
+
+def _save_state(seen_files: set[Path], processed_ids: set[str]) -> None:
+    """Persist seen_files and processed_ids to disk."""
+    try:
+        Path(_STATE_PATH).write_text(json.dumps({
+            "seen_files": [str(p) for p in seen_files],
+            "processed_ids": list(processed_ids),
+        }))
+    except Exception as exc:
+        logger.warning("Could not save state file: %s", exc)
 
 
 def _find_session_files(base: Path) -> list[Path]:
@@ -277,10 +309,7 @@ def main() -> None:
 
     engineer = FeatureEngineer()
 
-    # Track which session_ids have already been scored to prevent double-scoring
-    # when Spark writes multiple micro-batch files to the same partition directory.
-    processed_ids: set[str] = set()
-    seen_files: set[Path] = set()
+    seen_files, processed_ids = _load_state()
     scored_total = 0
 
     while True:
@@ -324,6 +353,7 @@ def main() -> None:
                 # Mark file as seen even if all rows were skipped or errored,
                 # to avoid re-reading files that produce no new sessions.
                 seen_files.add(file)
+                _save_state(seen_files, processed_ids)
 
         except KeyboardInterrupt:
             logger.info("Shutdown requested — total sessions scored: %d", scored_total)

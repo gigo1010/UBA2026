@@ -7,33 +7,99 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <style>
-    body { background:#0d1117; color:#c9d1d9; }
+    body { background:#0d1117; color:#e6edf3; }
+
+    /* ── Override Bootstrap dim greys ── */
+    .text-secondary, .text-muted { color:#adbac7 !important; }
+    label, .form-label           { color:#cdd9e5 !important; }
+    h5, h6, .card-title          { color:#e6edf3 !important; }
+    small, .small                { color:#cdd9e5; }
+
+    /* ── Navbar ── */
     .navbar { background:#161b22 !important; border-bottom:1px solid #30363d; }
-    .nav-pills .nav-link.active { background:#1f6feb; }
-    .nav-pills .nav-link { color:#8b949e; }
-    .card { background:#161b22; border:1px solid #30363d; }
+    .nav-pills .nav-link.active { background:#1f6feb; color:#fff; }
+    .nav-pills .nav-link        { color:#cdd9e5; }
+    .nav-pills .nav-link:hover  { color:#fff; background:#21262d; }
+    .navbar-brand               { color:#e6edf3 !important; }
+
+    /* ── Cards ── */
+    .card        { background:#161b22; border:1px solid #30363d; }
     .card-header { background:#21262d; border-bottom:1px solid #30363d; }
-    .table { color:#c9d1d9; }
+
+    /* ── Table base ── */
+    .table { color:#e6edf3; }
     .table > :not(caption) > * > * { background:#0d1117; border-color:#21262d; }
     .table-hover > tbody > tr:hover > * { background:#161b22; }
-    .badge-alert  { background:#3d1a1a; color:#f85149; border:1px solid #f8514966; }
-    .badge-normal { background:#0d2a17; color:#3fb950; border:1px solid #3fb95066; }
-    .score-high { color:#f85149; font-weight:700; }
-    .score-med  { color:#d29922; font-weight:700; }
-    .score-low  { color:#3fb950; font-weight:700; }
-    .font-mono  { font-family:monospace; font-size:.82rem; }
-    .slo-pass { color:#3fb950; }
-    .slo-fail { color:#f85149; }
-    #login-page { min-height:100vh; display:flex; align-items:center; justify-content:center; }
-    .modal-content { background:#161b22; border:1px solid #30363d; }
-    .modal-header { border-bottom:1px solid #30363d; }
-    .modal-footer { border-top:1px solid #30363d; }
-    .form-control, .form-select { background:#0d1117; border-color:#30363d; color:#c9d1d9; }
-    .form-control:focus, .form-select:focus { background:#0d1117; border-color:#388bfd; color:#c9d1d9; box-shadow:0 0 0 .2rem rgba(56,139,253,.25); }
-    .btn-primary { background:#1f6feb; border-color:#1f6feb; }
-    .btn-outline-secondary { border-color:#30363d; color:#8b949e; }
-    .btn-outline-secondary:hover { background:#30363d; color:#c9d1d9; }
+
+    /* ── Table headers ── */
+    .table thead th {
+      background:#21262d !important;
+      color:#e6edf3 !important;
+      border-bottom:2px solid #388bfd !important;
+      font-size:.72rem;
+      text-transform:uppercase;
+      letter-spacing:.05em;
+      white-space:nowrap;
+      padding:10px 12px;
+    }
+
+    /* ── Table cells ── */
+    .table tbody td  { color:#e6edf3; vertical-align:middle; }
+    .cell-ts        { color:#cdd9e5; font-family:monospace; font-size:.8rem; white-space:nowrap; }
+    .cell-ts-date   { display:block; }
+    .cell-ts-time   { display:block; color:#adbac7; font-size:.74rem; }
+    .cell-user { color:#e6edf3; font-weight:600; }
+    .cell-id   { color:#56d364; font-family:monospace; font-size:.78rem; }
+    .cell-score { font-weight:700; font-variant-numeric:tabular-nums; color:#e6edf3; }
+    .cell-evts  { color:#79c0ff; font-family:monospace; font-size:.78rem; }
+    .cell-expl  { color:#cdd9e5; font-size:.78rem; max-width:260px; }
+
+    /* ── Score colors ── */
+    .score-high { color:#ff7b72 !important; }
+    .score-med  { color:#e3b341 !important; }
+    .score-low  { color:#56d364 !important; }
+    .slo-pass   { color:#56d364; }
+    .slo-fail   { color:#ff7b72; }
+
+    /* ── Badges ── */
+    .badge-alert  { background:#3d1a1a; color:#ff7b72; border:1px solid #ff7b7266; }
+    .badge-normal { background:#0d2a17; color:#56d364; border:1px solid #56d36466; }
+
+    /* ── Buttons ── */
+    .btn-primary                  { background:#1f6feb; border-color:#1f6feb; color:#fff; }
+    .btn-outline-secondary        { border-color:#484f58; color:#cdd9e5; }
+    .btn-outline-secondary:hover  { background:#30363d; color:#fff; }
+
+    /* ── Forms ── */
+    .form-control, .form-select { background:#0d1117; border-color:#30363d; color:#e6edf3; }
+    .form-control::placeholder  { color:#768390; }
+    .form-control:focus, .form-select:focus {
+      background:#0d1117; border-color:#388bfd; color:#e6edf3;
+      box-shadow:0 0 0 .2rem rgba(56,139,253,.25);
+    }
+
+    /* ── Modal ── */
+    .modal-content  { background:#161b22; border:1px solid #30363d; }
+    .modal-header   { border-bottom:1px solid #30363d; }
+    .modal-footer   { border-top:1px solid #30363d; }
+    .modal-title    { color:#e6edf3 !important; }
+    .btn-close-white { filter:invert(1) grayscale(100%) brightness(200%); }
     #alert-detail pre { background:#0d1117; color:#79c0ff; border:1px solid #30363d; padding:.75rem; border-radius:6px; font-size:.8rem; }
+
+    /* ── Login ── */
+    #login-page { min-height:100vh; display:flex; align-items:center; justify-content:center; }
+    .font-mono  { font-family:monospace; font-size:.82rem; }
+
+    /* ── Stat cards ── */
+    .alert-stat { cursor:pointer; transition:background .15s; border-left:4px solid; }
+    .alert-stat:hover { background:#1c2128 !important; }
+    .alert-stat.stat-total  { border-color:#388bfd; }
+    .alert-stat.stat-danger { border-color:#ff7b72; }
+    .alert-stat.stat-ok     { border-color:#56d364; }
+    .alert-stat .stat-label { font-size:.68rem; text-transform:uppercase; letter-spacing:.06em; color:#cdd9e5; }
+    .alert-stat .stat-value { font-size:2rem; font-weight:700; line-height:1.1; }
+    .alert-stat.active-filter { outline:2px solid #388bfd; }
+    @keyframes livepulse { 0%,100%{opacity:1} 50%{opacity:.3} }
   </style>
 </head>
 <body>
@@ -69,6 +135,8 @@
     <div class="container-fluid">
       <span class="navbar-brand fw-bold">&#x26A0; UBA Dashboard</span>
       <div class="ms-auto d-flex align-items-center gap-3">
+        <span id="live-ts" style="font-size:.72rem;color:#adbac7"></span>
+        <span style="width:8px;height:8px;border-radius:50%;background:#56d364;display:inline-block;animation:livepulse 2s infinite"></span>
         <span id="user-badge" class="badge bg-secondary small"></span>
         <button class="btn btn-sm btn-outline-secondary" onclick="doLogout()">Logout</button>
       </div>
@@ -134,13 +202,35 @@
       </div>
     </div>
 
-    <!-- ── ALERTS (MANAGER / ANALYST_T2) ── -->
+    <!-- ── ALERTS (MANAGER / ANALYST_T2 / ANALYST_T1) ── -->
     <div id="tab-alerts" class="tab-pane d-none">
-      <div class="d-flex gap-2 mb-3 flex-wrap align-items-center">
-        <button class="btn btn-sm btn-primary" onclick="loadAlerts(null)">All</button>
-        <button class="btn btn-sm btn-outline-secondary" onclick="loadAlerts(true)">Anomalies</button>
-        <button class="btn btn-sm btn-outline-secondary" onclick="loadAlerts(false)">Normal</button>
-        <span class="ms-auto text-secondary small" id="alerts-count"></span>
+      <div class="row g-2 mb-3">
+        <div class="col-sm-4">
+          <div class="card alert-stat stat-total p-2 px-3" id="stat-card-total" onclick="filterAlerts(null)">
+            <div class="stat-label">Total</div>
+            <div class="stat-value" style="color:#388bfd" id="stat-total-count">—</div>
+          </div>
+        </div>
+        <div class="col-sm-4">
+          <div class="card alert-stat stat-danger p-2 px-3" id="stat-card-anomaly" onclick="filterAlerts(true)">
+            <div class="stat-label">Anomalies</div>
+            <div class="stat-value text-danger" id="stat-anomaly-count">—</div>
+          </div>
+        </div>
+        <div class="col-sm-4">
+          <div class="card alert-stat stat-ok p-2 px-3" id="stat-card-normal" onclick="filterAlerts(false)">
+            <div class="stat-label">Normal</div>
+            <div class="stat-value text-success" id="stat-normal-count">—</div>
+          </div>
+        </div>
+      </div>
+      <div class="input-group input-group-sm mb-2">
+        <span class="input-group-text" style="background:transparent;border-color:#484f58;color:#adbac7">&#x1F50D;</span>
+        <input type="text" id="search-box" class="form-control" autocomplete="off" oninput="handleSearch(this.value)"/>
+        <button class="btn btn-outline-secondary" onclick="document.getElementById('search-box').value='';handleSearch('')" title="Clear">&#x2715;</button>
+      </div>
+      <div class="d-flex align-items-center mb-2">
+        <span class="text-secondary small" id="alerts-count"></span>
       </div>
       <div class="table-responsive">
         <table class="table table-hover table-sm">
@@ -245,11 +335,17 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script>
 // ─── State ───────────────────────────────────────────────────────────────────
-let _token = null;
-let _role  = null;
+let _token      = null;
+let _role       = null;
 let _currentAlertId = null;
 let _timelineChart  = null;
 let _scoresChart    = null;
+let _allAlerts  = [];
+let _activeTab  = null;
+let _pollTimer  = null;
+let _searchText  = "";
+let _activeFilter = null;
+const _POLL_MS  = 10000;
 
 // ─── Bootstrap ───────────────────────────────────────────────────────────────
 window.addEventListener("DOMContentLoaded", () => {
@@ -291,6 +387,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
 });
 
 async function doLogout() {
+  stopPolling();
   if (_token) {
     await apiFetch("/auth/logout", { method:"POST" }).catch(() => {});
   }
@@ -312,7 +409,12 @@ function showLogin() {
 function showApp() {
   document.getElementById("login-page").classList.add("d-none");
   document.getElementById("app-page").classList.remove("d-none");
+  _searchText = "";
+  const sb = document.getElementById("search-box");
+  if (sb) sb.value = "";
   document.getElementById("user-badge").textContent = `${_role}`;
+  updateLiveIndicator();
+  startPolling();
 
   const show = (id) => document.getElementById(id).classList.remove("d-none");
   const hide = (id) => document.getElementById(id).classList.add("d-none");
@@ -331,8 +433,9 @@ function showApp() {
     show("tab-alerts-li"); show("tab-scores-li");
     showTab("alerts");
   } else if (_role === "ANALYST_T1") {
+    show("tab-alerts-li");
     show("tab-queue-li");
-    showTab("queue");
+    showTab("alerts");
   }
 }
 
@@ -343,12 +446,32 @@ function showTab(name) {
   const link = document.querySelector(`[onclick="showTab('${name}')"]`);
   if (pane) pane.classList.remove("d-none");
   if (link) link.classList.add("active");
+  _activeTab = name;
 
   if (name === "summary") loadSummary();
   else if (name === "alerts") loadAlerts(null);
   else if (name === "queue") loadQueue();
   else if (name === "scores") loadScores();
   else if (name === "users") loadUsers();
+}
+
+function startPolling() {
+  stopPolling();
+  _pollTimer = setInterval(() => {
+    if (_activeTab === "alerts")  loadAlerts(_activeFilter);
+    else if (_activeTab === "queue")   loadQueue();
+    else if (_activeTab === "summary") loadSummary();
+    updateLiveIndicator();
+  }, _POLL_MS);
+}
+
+function stopPolling() {
+  if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
+}
+
+function updateLiveIndicator() {
+  const el = document.getElementById("live-ts");
+  if (el) el.textContent = "Last refresh: " + new Date().toLocaleTimeString();
 }
 
 // ─── API helper ──────────────────────────────────────────────────────────────
@@ -391,21 +514,68 @@ async function loadSummary() {
 
 // ─── Alerts ──────────────────────────────────────────────────────────────────
 async function loadAlerts(anomalyFilter) {
-  let url = "/alerts?size=100";
-  if (anomalyFilter !== null && anomalyFilter !== undefined) url += `&is_anomaly=${anomalyFilter}`;
   try {
-    const r = await apiFetch(url);
+    const r = await apiFetch("/alerts?size=500");
     const d = await r.json();
-    document.getElementById("alerts-count").textContent = `${d.total} record(s)`;
-    renderAlertsTable(d.alerts);
+    _allAlerts = d.alerts || [];
+
+    const nAnom   = _allAlerts.filter(a => a.is_anomaly).length;
+    const nNormal = _allAlerts.length - nAnom;
+    document.getElementById("stat-total-count").textContent  = _allAlerts.length;
+    document.getElementById("stat-anomaly-count").textContent = nAnom;
+    document.getElementById("stat-normal-count").textContent  = nNormal;
+
+    const initFilter = (_role === "ANALYST_T1" && anomalyFilter === null) ? true : anomalyFilter;
+    filterAlerts(initFilter);
   } catch (e) { console.warn("Alerts load failed", e); }
+}
+
+function filterAlerts(isAnomaly) {
+  _activeFilter = isAnomaly;
+  ["total","anomaly","normal"].forEach(id =>
+    document.getElementById("stat-card-" + id).classList.remove("active-filter"));
+
+  let filtered = isAnomaly === null
+    ? _allAlerts
+    : _allAlerts.filter(a => a.is_anomaly === isAnomaly);
+
+  if (_searchText) {
+    const q = _searchText;
+    filtered = filtered.filter(a =>
+      (a.alert_id   || "").toLowerCase().includes(q) ||
+      (a.session_id || "").toLowerCase().includes(q) ||
+      (a.user_id    || "").toLowerCase().includes(q)
+    );
+  }
+
+  const activeCard = isAnomaly === null ? "total" : isAnomaly ? "anomaly" : "normal";
+  document.getElementById("stat-card-" + activeCard).classList.add("active-filter");
+  document.getElementById("alerts-count").textContent = `Showing ${filtered.length} record(s)`;
+  renderAlertsTable(filtered);
+}
+
+function handleSearch(val) {
+  _searchText = val.trim().toLowerCase();
+  filterAlerts(_activeFilter);
 }
 
 function renderAlertsTable(alerts) {
   const showScores = _role !== "ANALYST_T1";
   const showUser   = _role === "MANAGER" || _role === "ANALYST_T2";
-  const headers    = ["Timestamp", showUser ? "User" : null, "Status", showScores ? "Ensemble" : null,
-                      showScores ? "C3P" : null, "Top Events", "Explanation", ""].filter(Boolean);
+  const sc = s => s >= 0.65 ? "score-high" : s >= 0.4 ? "score-med" : "score-low";
+
+  const headers = [
+    "Timestamp",
+    showUser      ? "User"     : null,
+    "Alert ID",
+    "Status",
+    showScores    ? "Ensemble" : null,
+    showScores    ? "LSTM"     : null,
+    showScores    ? "C3P"      : null,
+    "Top Events",
+    "Explanation",
+    "",
+  ].filter(Boolean);
 
   document.getElementById("alerts-thead").innerHTML =
     "<tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr>";
@@ -414,16 +584,19 @@ function renderAlertsTable(alerts) {
     const badge = a.is_anomaly
       ? `<span class="badge badge-alert">ALERT</span>`
       : `<span class="badge badge-normal">NORMAL</span>`;
-    const evts = Array.isArray(a.top_events) ? a.top_events.join(" \u2192 ") : "\u2014";
-    const scoreClass = s => s >= 0.65 ? "score-high" : s >= 0.4 ? "score-med" : "score-low";
+    const evts  = Array.isArray(a.top_events) ? a.top_events.join(" \u2192 ") : "\u2014";
+    const shortId = a.alert_id ? a.alert_id.slice(0, 8) + "\u2026" : "\u2014";
+
     const cells = [
-      `<td class="font-mono">${fmtTime(a.timestamp)}</td>`,
-      showUser  ? `<td>${esc(a.user_id || "\u2014")}</td>` : "",
+      `<td class="cell-ts">${fmtTimeSplit(a.timestamp)}</td>`,
+      showUser   ? `<td class="cell-user">${esc(a.user_id || "\u2014")}</td>` : "",
+      `<td class="cell-id">${shortId}</td>`,
       `<td>${badge}</td>`,
-      showScores ? `<td class="${scoreClass(a.ensemble_score)}">${fmt(a.ensemble_score)}</td>` : "",
-      showScores ? `<td class="${scoreClass(a.c3p_score)}">${fmt(a.c3p_score)}</td>` : "",
-      `<td class="font-mono text-info small">${esc(evts)}</td>`,
-      `<td class="small text-secondary" style="max-width:280px">${esc(a.explanation || "")}</td>`,
+      showScores ? `<td class="cell-score ${sc(a.ensemble_score)}">${fmt(a.ensemble_score)}</td>` : "",
+      showScores ? `<td class="cell-score ${sc(a.lstm_score)}">${fmt(a.lstm_score)}</td>` : "",
+      showScores ? `<td class="cell-score ${sc(a.c3p_score)}">${fmt(a.c3p_score)}</td>` : "",
+      `<td class="cell-evts">${esc(evts)}</td>`,
+      `<td class="cell-expl">${esc(a.explanation || "")}</td>`,
       `<td><button class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="openDetail('${a.alert_id}')">Detail</button></td>`,
     ].filter(Boolean);
     return "<tr>" + cells.join("") + "</tr>";
@@ -448,7 +621,7 @@ async function acknowledgeAlert() {
   try {
     await apiFetch(`/alerts/${_currentAlertId}/acknowledge`, { method:"PATCH" });
     bootstrap.Modal.getInstance(document.getElementById("alertModal")).hide();
-    loadAlerts(null);
+    loadAlerts(_activeFilter);
   } catch (e) { console.warn("Acknowledge failed", e); }
 }
 
@@ -534,7 +707,19 @@ function esc(s) {
   return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 function fmt(v) { return typeof v === "number" ? v.toFixed(3) : "\u2014"; }
-function fmtTime(iso) { try { return new Date(iso).toLocaleString(); } catch { return iso || "\u2014"; } }
+function fmtTime(iso) {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleDateString() + " " + d.toLocaleTimeString();
+  } catch { return iso || "\u2014"; }
+}
+function fmtTimeSplit(iso) {
+  try {
+    const d = new Date(iso);
+    return `<span class="cell-ts-date">${d.toLocaleDateString()}</span>`
+         + `<span class="cell-ts-time">${d.toLocaleTimeString()}</span>`;
+  } catch { return iso || "\u2014"; }
+}
 </script>
 </body>
 </html>
